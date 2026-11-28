@@ -257,13 +257,16 @@ const tip = computed(() => {
         <template v-for="r in refLines ?? []" :key="r.label">
           <g v-if="r.value >= yScale.lo && r.value <= yScale.hi">
             <line :x1="M.l" :x2="width - M.r" :y1="y(r.value)" :y2="y(r.value)" class="ref" />
-            <text :x="width - M.r" :y="y(r.value) - 5" text-anchor="end" class="reflabel">{{ r.label }}</text>
           </g>
         </template>
         <g v-for="s in drawn" :key="s.name">
           <path v-if="s.d" :d="s.d" :stroke="s.color" class="line" :class="{ dashed: s.dashed }" />
           <circle v-for="(p, k) in s.pts" :key="k" :cx="p.cx" :cy="p.cy" :r="s.dots ? 4 : 3" :fill="s.color" class="pt" />
         </g>
+        <!-- Labels go over the data so a line never runs through one. -->
+        <template v-for="r in refLines ?? []" :key="r.label">
+          <text v-if="r.value >= yScale.lo && r.value <= yScale.hi" :x="width - M.r" :y="y(r.value) - 5" text-anchor="end" class="reflabel">{{ r.label }}</text>
+        </template>
         <g v-if="tip">
           <line :x1="tip.cx" :x2="tip.cx" :y1="M.t" :y2="H - M.b" class="cross" />
           <circle v-for="r in tip.rows" :key="r.name" :cx="r.cx" :cy="y(r.v)" r="4.5" :fill="r.color" class="pt" />
