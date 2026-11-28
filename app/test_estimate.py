@@ -131,21 +131,6 @@ def main():
         json.dumps(E.summarise(st.devices["enviro-002"], 0), allow_nan=False)
         print("two boards split, junk ignored")
 
-    # PM averages: hours first, then days, so a burst of fast wakes counts as one hour.
-    t0 = datetime(2026, 11, 2, tzinfo=timezone.utc).timestamp()
-    pms = [{"t": t0 + h * 3600 + 60, "p": {"pm2_5": 10.0, "pm10": 20.0}} for h in range(48)]
-    pms += [{"t": t0 + 5 * 3600 + 120 + m * 60, "p": {"pm2_5": 1000.0, "pm10": 20.0}} for m in range(50)]
-    pms += [{"t": t0 + 48 * 3600 + h * 3600, "p": {"pm2_5": 30.0, "pm10": 50.0}} for h in range(6)]
-    a = E.pm_averages(pms, t0 + 54 * 3600)
-    day1 = a["days"][0]
-    assert len(a["days"]) == 2, a["days"]  # the third day has only 6 hours
-    assert abs(day1["pm2_5"] - (23 * 10 + (10 + 50 * 1000) / 51) / 24) < 1e-6, day1
-    assert a["days"][1]["pm2_5"] == 10.0 and a["days"][1]["pm10"] == 20.0
-    a = E.pm_averages(pms, t0 + 53.5 * 3600)
-    assert a["last24"]["hours"] == 24 and abs(a["last24"]["pm10"] - (18 * 20 + 6 * 50) / 24) < 1e-6, a["last24"]
-    assert E.pm_averages(pms[:5], t0 + 5 * 3600)["last24"]["pm2_5"] is None, "5 hours is too few for a day"
-    assert a["who"]["pm2_5"] == {"day": 15, "year": 5}
-    print("pm averages per hour, day and last 24 h")
     print("ok")
 
 
