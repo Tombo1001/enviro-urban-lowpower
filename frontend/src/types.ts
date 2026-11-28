@@ -53,6 +53,23 @@ export interface EventItem {
 
 export type Col = (number | null)[]
 
+export interface Place { query: string; lat: number; lon: number; label: string }
+
+export interface Weather {
+  location: Place | null
+  /** WEATHER=off on the server. */
+  off?: boolean
+  source?: string
+  fetched?: number | null
+  error?: string | null
+  /** Hourly. Rain is the total for the hour ending at t. */
+  t?: number[]
+  temperature?: Col
+  humidity?: Col
+  precipitation?: Col
+  pressure?: Col
+}
+
 export interface Summary {
   now: number
   device: { id: string | null; fw: string | null }
@@ -66,6 +83,7 @@ export interface Summary {
   } | null
   settings: {
     name: string | null
+    location: Place | null
     capacity_mah: number
     charge_ma: number
     /** Wake interval to switch to while a charge is detected. 0 is off. */
@@ -106,6 +124,7 @@ export interface BoardRow {
   wakes: number
   capacity_mah: number
   charge_ma: number
+  location: Place | null
 }
 
 export interface Overview {
@@ -123,6 +142,7 @@ export interface Overview {
     error?: string | null
     messages?: number
   }
+  weather: boolean
   photos: Record<string, { photo: boolean; credit: string; error: string | null }>
   firmware: {
     available: boolean

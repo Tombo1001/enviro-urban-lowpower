@@ -12,6 +12,8 @@
   --series-1: #2a78d6;
   --series-2: #eb6834;
   --series-3: #1baf7a;
+  --outside: var(--series-2);
+  --rain: #6f8aab;
   --good: #0ca30c;
   --good-ink: #006300;
   --warning: #fab219;

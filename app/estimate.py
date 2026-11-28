@@ -13,7 +13,8 @@ OCV = [(4.20, 100), (4.10, 90), (4.00, 80), (3.92, 70), (3.87, 60), (3.82, 50),
        (3.79, 40), (3.77, 30), (3.74, 20), (3.68, 10), (3.45, 5), (3.30, 0)]
 
 CAPACITY_MAH = 2000.0
-DEFAULT_SETTINGS = {"capacity_mah": 2000, "charge_ma": 100, "charge_interval_min": 0, "auto": None, "name": None}
+DEFAULT_SETTINGS = {"capacity_mah": 2000, "charge_ma": 100, "charge_interval_min": 0, "auto": None, "name": None,
+                    "location": None}
 EMPTY_V = 3.5            # treat as empty, for the cell's health
 LOW_V = 3.6              # highlight below this
 I_AWAKE_MA = 70.0        # Pico W + WiFi average while awake (assumed)

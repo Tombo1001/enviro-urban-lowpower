@@ -68,6 +68,7 @@ Open `http://<that machine>:8870`. With no boards yet you land on the Provision 
 | `MQTT_TOPIC` | `enviro/#` | Topic filter to log. Each board publishes under `enviro/<its name>/`. |
 | `MQTT_SUBSCRIBE` | `1` | `0` makes the server read a log that something else writes. |
 | `PHOTOS` | `on` | `off` skips the photo downloads. See [Pictures](#pictures). |
+| `WEATHER` | `on` | `off` never fetches local weather, and hides the setting. See [Local weather](#local-weather). |
 | `DATA_DIR` | `/data` | The message log, settings and fetched photos. Mount a volume here. |
 | `PORT` | `8870` | |
 
@@ -84,6 +85,8 @@ A board gets a tab the first time one of its messages reaches the broker. Nothin
 **The board diagram** shows the last reading on the part it came from: wake reason, particulates, noise, temperature, humidity and pressure on the front, and battery voltage, WiFi signal, next wake, time awake and power source on the back.
 
 **The battery card** leads with the days left at the current cadence.
+
+- Days left count down to 3.5 V, not to an empty cell. The firmware keeps running below that (it skips the particulate sensor under 3.3 V and WiFi under 2.9 V), but the dashboard's voltage table puts a LiPo at about 6% by 3.5 V, and running it lower wears the cell. That last 6% isn't counted.
 
 - Until the board has 20 readings over 2 hours on battery, it shows a range based on the power budget. After that it fits the real voltage drop and shows one figure with a range. The range is never tighter than ±25%, because voltage is the only fuel gauge.
 - The battery picture fills red under 20%, amber under 50% and green above.
@@ -102,9 +105,19 @@ A board gets a tab the first time one of its messages reaches the broker. Nothin
 
 **History** charts battery voltage, particulates, temperature, humidity, pressure, noise, WiFi signal and time awake. Hover for values. The last 40 wakes are also there as a table.
 
+#### Local weather
+
+Give a board a location under Settings, and its temperature, humidity and pressure charts gain a dashed line for the weather outside, with hourly rain in a strip under the temperature and pressure charts. The **Local weather** button above the charts hides it again.
+
+- The weather is [Open-Meteo](https://open-meteo.com/)'s hourly data for that spot. No key or account is needed.
+- A location is a UK postcode or a pair of coordinates. The server looks a postcode up on [postcodes.io](https://postcodes.io/) once, when you save it, and only the coordinates go to Open-Meteo.
+- The server fetches at most every 30 minutes per location and keeps what it has fetched in `weather/` beside the settings. The weather history therefore keeps growing past Open-Meteo's 92-day window. A board with older readings than that gets the gap filled from Open-Meteo's historical forecast archive, once.
+- Open-Meteo gives pressure at ground level there. The board reads it where it sits, so the two can be tens of hPa apart. The outside line is moved by the median gap so their shapes line up, and the chart says by how much.
+
+
 ### Settings tab
 
-- **Boards.** A display name, battery capacity and charger rate for each board.
+- **Boards.** A display name, battery capacity, charger rate and weather location for each board.
 - **Defaults for new boards.** Capacity and charger rate used until a board has its own.
 - **MQTT.** Whether the server is connected to the broker and how many messages it has logged. The login comes from the environment, so it can't be changed here.
 - **Pictures.** Which diagrams are photos and which are drawn.

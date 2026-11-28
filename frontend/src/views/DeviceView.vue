@@ -5,9 +5,9 @@ import BoardFigure, { type Callout } from '../components/BoardFigure.vue'
 import CogButton from '../components/CogButton.vue'
 import SettingsDialog from '../components/SettingsDialog.vue'
 import { chargeState } from '../charge'
-import LineChart from '../components/LineChart.vue'
+import LineChart, { type Bars, type Series } from '../components/LineChart.vue'
 import { ago, clock, clockSec, dateTime, fix, span } from '../format'
-import type { Summary } from '../types'
+import type { Col, Summary, Weather } from '../types'
 
 const props = defineProps<{ id: string; credits: string }>()
 const api = computed(() => `api/devices/${encodeURIComponent(props.id)}`)
@@ -30,12 +30,25 @@ async function load() {
     error.value = String(e)
   }
 }
+// Local weather changes hourly, so it is fetched far less often than the board.
+const wx = ref<Weather | null>(null)
+let wxPoll: number | undefined
+async function loadWeather() {
+  try {
+    const r = await fetch(`${api.value}/weather`, { cache: 'no-store' })
+    if (r.ok) wx.value = await r.json()
+  } catch {
+    // Keep the last weather. The board's own readings matter more.
+  }
+}
 onMounted(() => {
   load()
+  loadWeather()
   poll = window.setInterval(load, 10_000)
+  wxPoll = window.setInterval(loadWeather, 10 * 60_000)
   tick = window.setInterval(() => (now.value = Date.now() / 1000 + skew), 1000)
 })
-onBeforeUnmount(() => { clearInterval(poll); clearInterval(tick) })
+onBeforeUnmount(() => { clearInterval(poll); clearInterval(wxPoll); clearInterval(tick) })
 
 const latest = computed(() => data.value?.latest ?? null)
 const onUsb = computed(() => latest.value?.usb === 1)
@@ -108,6 +121,7 @@ async function saveSettings(patch: Partial<Summary['settings']>) {
   const j = await r.json()
   if (!r.ok) throw new Error(j.error ?? r.statusText)
   await load()
+  if ('location' in patch) await loadWeather()
 }
 
 const narrow = ref(false)
@@ -153,6 +167,73 @@ const domain = computed<[number, number]>(() => {
 const C1 = 'var(--series-1)'
 const C2 = 'var(--series-2)'
 const C3 = 'var(--series-3)'
+const C_OUT = 'var(--outside)'
+
+const WX_KEY = 'enviro.weather-overlay'
+function readPref() {
+  try { return localStorage.getItem(WX_KEY) !== 'off' } catch { return true }
+}
+const showWx = ref(readPref())
+function toggleWx() {
+  showWx.value = !showWx.value
+  try { localStorage.setItem(WX_KEY, showWx.value ? 'on' : 'off') } catch { /* private window */ }
+}
+const wxReady = computed(() => !!wx.value?.location && !!wx.value.t?.length)
+const wxOn = computed(() => showWx.value && wxReady.value)
+const wxNote = computed(() => {
+  const w = wx.value
+  if (!w?.location) return null
+  const when = w.fetched ? `, fetched ${clock(w.fetched)}` : ''
+  return `Outside: ${w.source ?? 'Open-Meteo'} for ${w.location.label}${when}.${w.error ? ` Last fetch failed: ${w.error}` : ''}`
+})
+/** The board's own line, then the outside line for the same measure. */
+function withOutside(name: string, board: Col, outside: Col | undefined, outsideName = 'Outside'): Series[] {
+  if (!wxOn.value || !outside) return [{ name, color: C1, values: board }]
+  return [
+    { name: 'Board', color: C1, values: board },
+    { name: outsideName, color: C_OUT, values: outside, t: wx.value!.t, dashed: true },
+  ]
+}
+
+/**
+ * The board reads pressure where it sits, and the model gives it at the ground
+ * there, so the two can be tens of hPa apart. The median gap over the hours
+ * both have is taken off the outside line, so the shapes can be compared.
+ */
+const pressureShift = computed(() => {
+  const w = wx.value
+  const s = data.value?.series
+  if (!wxOn.value || !w?.t || !w.pressure || !s) return 0
+  const gaps: number[] = []
+  let j = 0
+  for (let i = 0; i < s.t.length; i++) {
+    const v = s.pressure[i]
+    if (v == null) continue
+    while (j < w.t.length - 1 && Math.abs(w.t[j + 1] - s.t[i]) <= Math.abs(w.t[j] - s.t[i])) j++
+    const o = w.pressure[j]
+    if (o != null && Math.abs(w.t[j] - s.t[i]) <= 1800) gaps.push(v - o)
+  }
+  if (gaps.length < 6) return 0
+  gaps.sort((a, b) => a - b)
+  const mid = gaps[gaps.length >> 1]
+  return Math.abs(mid) >= 1 ? mid : 0
+})
+const outsidePressure = computed(() => {
+  const p = wx.value?.pressure
+  const k = pressureShift.value
+  return p && k ? p.map((v) => (v == null ? null : v + k)) : p
+})
+const pressureNote = computed(() => {
+  if (!wxOn.value) return undefined
+  const k = pressureShift.value
+  if (!k) return 'Outside is surface pressure at the ground there, not sea level.'
+  return `Outside is surface pressure at the ground there, moved ${k < 0 ? 'down' : 'up'} ${fix(Math.abs(k), 1)} hPa (the median gap) to sit on the board's line. A board 10 m higher reads about 1.2 hPa less.`
+})
+const rain = computed<Bars | null>(() =>
+  wxOn.value && wx.value?.precipitation
+    ? { name: 'Rain', unit: 'mm', digits: 1, color: 'var(--rain)', t: wx.value.t!, values: wx.value.precipitation, span: 3600 }
+    : null,
+)
 
 const flagged = computed(() => (data.value?.events ?? []).filter((e) => e.severity !== 'notice'))
 const sevLabel: Record<string, string> = { critical: 'Critical', serious: 'Serious', warning: 'Warning', notice: 'Notice' }
@@ -231,10 +312,18 @@ const sevLabel: Record<string, string> = { critical: 'Critical', serious: 'Serio
 
       <div class="rangebar">
         <h2>History</h2>
-        <div class="chips" role="group" aria-label="Time range">
-          <button v-for="r in ranges" :key="r.key" :class="{ on: range === r.key }" @click="range = r.key">{{ r.label }}</button>
+        <div class="tools">
+          <button v-if="wx?.location" class="wxtoggle" :class="{ on: wxOn }" :aria-pressed="wxOn" :disabled="!wxReady" @click="toggleWx">
+            <i />Local weather
+          </button>
+          <a v-else-if="wx && !wx.off" class="wxhint" href="#/settings">Add a postcode in Settings to chart the local weather</a>
+          <div class="chips" role="group" aria-label="Time range">
+            <button v-for="r in ranges" :key="r.key" :class="{ on: range === r.key }" @click="range = r.key">{{ r.label }}</button>
+          </div>
         </div>
       </div>
+      <p v-if="wxOn && wxNote" class="wxnote">{{ wxNote }}</p>
+      <p v-else-if="wx?.location && !wxReady" class="wxnote">No weather for {{ wx.location.label }} yet.{{ wx.error ? ` ${wx.error}` : '' }}</p>
       <div v-if="data.series" class="charts">
         <LineChart
           title="Battery voltage" unit="V" :digits="3" :t="data.series.t" :domain="domain" :min-span="0.03"
@@ -253,9 +342,19 @@ const sevLabel: Record<string, string> = { critical: 'Critical', serious: 'Serio
             { name: 'PM10', color: C3, values: data.pm_series.pm10 },
           ]"
         />
-        <LineChart title="Temperature" unit="°C" :digits="1" :t="data.series.t" :domain="domain" :min-span="2" :series="[{ name: 'Temperature', color: C1, values: data.series.temperature }]" />
-        <LineChart title="Humidity" unit="% RH" :digits="0" :t="data.series.t" :domain="domain" :min-span="6" :series="[{ name: 'Humidity', color: C1, values: data.series.humidity }]" />
-        <LineChart title="Pressure" unit="hPa" :digits="1" :t="data.series.t" :domain="domain" :min-span="1.5" :series="[{ name: 'Pressure', color: C1, values: data.series.pressure }]" />
+        <LineChart
+          title="Temperature" unit="°C" :digits="1" :t="data.series.t" :domain="domain" :min-span="2" :bars="rain"
+          :series="withOutside('Temperature', data.series.temperature, wx?.temperature)"
+        />
+        <LineChart
+          title="Humidity" unit="% RH" :digits="0" :t="data.series.t" :domain="domain" :min-span="6"
+          :series="withOutside('Humidity', data.series.humidity, wx?.humidity)"
+        />
+        <LineChart
+          title="Pressure" unit="hPa" :digits="1" :t="data.series.t" :domain="domain" :min-span="1.5" :bars="rain"
+          :series="withOutside('Pressure', data.series.pressure, outsidePressure, pressureShift ? 'Outside, moved' : 'Outside')"
+          :note="pressureNote"
+        />
         <LineChart title="Noise" unit="V p-p" :digits="3" :t="data.series.t" :domain="domain" :min-span="0.03" :series="[{ name: 'Noise', color: C1, values: data.series.noise }]" />
         <LineChart title="WiFi signal" unit="dBm" :digits="0" :t="data.series.t" :domain="domain" :min-span="15" :series="[{ name: 'RSSI', color: C1, values: data.series.rssi }]" />
         <LineChart title="Time awake per wake" unit="s" :digits="0" :t="data.series.t" :domain="domain" :min-span="6" :series="[{ name: 'Awake', color: C1, values: data.series.awake_s }]" note="About 5 s normally, about 40 s when the PM fan runs." />
@@ -328,7 +427,16 @@ const sevLabel: Record<string, string> = { critical: 'Critical', serious: 'Serio
 .sev.warning i { background: var(--warning); border-radius: 2px; }
 .sev.notice i { background: var(--axis); border-radius: 50%; }
 code { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 12px; background: #f0efec; border-radius: 4px; padding: 1px 5px; margin-left: 8px; overflow-wrap: anywhere; }
-.rangebar { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
+.rangebar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
+.tools { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.wxtoggle { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--border); background: var(--white); border-radius: 999px; padding: 4px 12px; font-size: 13px; cursor: pointer; color: var(--ink-2); }
+.wxtoggle i { width: 14px; height: 0; border-top: 2px dashed var(--axis); }
+.wxtoggle.on { color: var(--ink); border-color: var(--ink-2); }
+.wxtoggle.on i { border-top-color: var(--outside); }
+.wxtoggle:disabled { opacity: 0.55; cursor: default; }
+.wxtoggle:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; }
+.wxhint { font-size: 13px; color: var(--ink-2); }
+.wxnote { font-size: 12px; color: var(--muted); margin-top: -8px; }
 h2 { font-size: 17px; font-weight: 700; }
 .chips { display: flex; gap: 6px; }
 .chips button { border: 1px solid var(--border); background: var(--white); border-radius: 999px; padding: 4px 12px; font-size: 13px; cursor: pointer; }
