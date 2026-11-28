@@ -16,7 +16,8 @@ const props = defineProps<{
   series: Series[]
   domain: [number, number]
   minSpan?: number
-  refLines?: { value: number; label: string }[]
+  /** `keep` stretches the scale so the line always shows. */
+  refLines?: { value: number; label: string; keep?: boolean }[]
   note?: string
   bars?: Bars | null
 }>()
@@ -70,6 +71,9 @@ const yScale = computed(() => {
       }
     }
   if (lo === Infinity) return null
+  for (const r of props.refLines ?? []) {
+    if (r.keep) { lo = Math.min(lo, r.value); hi = Math.max(hi, r.value) }
+  }
   const min = props.minSpan ?? 0
   if (hi - lo < min) {
     const mid = (hi + lo) / 2
@@ -281,6 +285,7 @@ const tip = computed(() => {
       </div>
     </div>
     <p v-if="note" class="note">{{ note }}</p>
+    <slot />
   </section>
 </template>
 

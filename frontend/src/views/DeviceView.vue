@@ -6,7 +6,7 @@ import CogButton from '../components/CogButton.vue'
 import SettingsDialog from '../components/SettingsDialog.vue'
 import { chargeState } from '../charge'
 import LineChart, { type Bars, type Series } from '../components/LineChart.vue'
-import { ago, clock, clockSec, dateTime, fix, span } from '../format'
+import { ago, clock, clockSec, dateTime, day, fix, span } from '../format'
 import type { Col, Summary, Weather } from '../types'
 
 const props = defineProps<{ id: string; credits: string }>()
@@ -235,6 +235,29 @@ const rain = computed<Bars | null>(() =>
     : null,
 )
 
+// PM against the WHO 2021 guidelines, which are for a day's and a year's average.
+const pmRows = computed(() => {
+  const a = data.value?.pm_avg
+  if (!a) return []
+  return (['pm2_5', 'pm10'] as const).map((k) => {
+    const g = a.who[k]
+    const counted = a.days.filter((d) => d[k] != null)
+    const over = counted.filter((d) => (d[k] as number) > g.day)
+    return {
+      key: k,
+      name: k === 'pm2_5' ? 'PM2.5' : 'PM10',
+      day: g.day,
+      year: g.year,
+      last: a.last24[k],
+      overall: a.overall[k],
+      counted: counted.length,
+      over: over.map((d) => day(d.day_ts)),
+    }
+  })
+})
+const pmSince = computed(() => (data.value?.pm_avg?.first_ts ? day(data.value.pm_avg.first_ts) : ''))
+const overText = (days: string[]) => (days.length > 3 ? `${days.slice(-3).join(', ')} and ${days.length - 3} more` : days.join(', '))
+
 const flagged = computed(() => (data.value?.events ?? []).filter((e) => e.severity !== 'notice'))
 const sevLabel: Record<string, string> = { critical: 'Critical', serious: 'Serious', warning: 'Warning', notice: 'Notice' }
 </script>
@@ -341,7 +364,34 @@ const sevLabel: Record<string, string> = { critical: 'Critical', serious: 'Serio
             { name: 'PM2.5', color: C2, values: data.pm_series.pm2_5 },
             { name: 'PM10', color: C3, values: data.pm_series.pm10 },
           ]"
-        />
+          :ref-lines="[
+            { value: data.pm_avg?.who.pm2_5.day ?? 15, label: 'WHO 24 h level, PM2.5', keep: true },
+            { value: data.pm_avg?.who.pm10.day ?? 45, label: 'WHO 24 h level, PM10' },
+          ]"
+        >
+          <div v-if="pmRows.length" class="who">
+            <div class="whoscroll"><table class="num">
+              <thead>
+                <tr><th /><th>Last 24 h</th><th>WHO, 24 h</th><th>Days over</th><th>Since {{ pmSince }}</th><th>WHO, year</th></tr>
+              </thead>
+              <tbody>
+                <tr v-for="r in pmRows" :key="r.key">
+                  <th>{{ r.name }}</th>
+                  <td><b>{{ fix(r.last, 1) }}</b><span v-if="r.last != null && r.last > r.day" class="over">over</span></td>
+                  <td>{{ r.day }}</td>
+                  <td>{{ r.counted ? `${r.over.length} of ${r.counted}` : '–' }}<span v-if="r.over.length" class="dates">{{ overText(r.over) }}</span></td>
+                  <td><b>{{ fix(r.overall, 1) }}</b><span v-if="r.overall != null && r.overall > r.year" class="over">over</span></td>
+                  <td>{{ r.year }}</td>
+                </tr>
+              </tbody>
+            </table></div>
+            <p>
+              µg/m³. WHO's 2021 guideline levels are averages over a whole day or year, so one high reading doesn't break
+              them, and 3 to 4 days a year over the daily level still meet it. A day counts once it has 18 hours of readings.
+              The average since logging began only stands in for a year once there is a year of it. WHO sets no level for PM1.
+            </p>
+          </div>
+        </LineChart>
         <LineChart
           title="Temperature" unit="°C" :digits="1" :t="data.series.t" :domain="domain" :min-span="2" :bars="rain"
           :series="withOutside('Temperature', data.series.temperature, wx?.temperature)"
@@ -442,6 +492,16 @@ h2 { font-size: 17px; font-weight: 700; }
 .chips button { border: 1px solid var(--border); background: var(--white); border-radius: 999px; padding: 4px 12px; font-size: 13px; cursor: pointer; }
 .chips button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
 .chips button:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; }
+.who { margin-top: 10px; border-top: 1px solid var(--grid); padding-top: 8px; }
+.whoscroll { overflow-x: auto; }
+.who table { font-size: 12.5px; width: auto; }
+.who th, .who td { text-align: right; padding: 4px 10px 4px 0; border-top: 0; white-space: nowrap; }
+.who thead th { color: var(--muted); font-weight: 600; font-size: 11.5px; }
+.who tbody th { text-align: left; color: var(--ink); font-weight: 650; }
+.who td b { font-weight: 650; }
+.who .over { margin-left: 6px; font-size: 11px; font-weight: 650; color: var(--ink); background: #fdf0d2; border: 1px solid var(--warning); border-radius: 4px; padding: 0 4px; }
+.who .dates { display: block; font-size: 11px; color: var(--muted); }
+.who p { font-size: 12px; color: var(--muted); margin-top: 6px; white-space: normal; }
 .charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .table summary { cursor: pointer; font-size: 13.5px; font-weight: 600; }
 .scroll { overflow-x: auto; margin-top: 10px; }

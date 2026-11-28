@@ -53,6 +53,17 @@ export interface EventItem {
 
 export type Col = (number | null)[]
 
+export interface PmBlock { pm2_5: number | null; pm10: number | null; hours: number }
+/** Averages to hold against the WHO guidelines, which are for a day and a year. */
+export interface PmAverages {
+  who: { pm2_5: { day: number; year: number }; pm10: { day: number; year: number } }
+  /** UTC days with at least 18 hours of readings. */
+  days: (PmBlock & { day_ts: number })[]
+  last24: PmBlock
+  overall: PmBlock
+  first_ts: number | null
+}
+
 export interface Place { query: string; lat: number; lon: number; label: string }
 
 export interface Weather {
@@ -107,6 +118,7 @@ export interface Summary {
     humidity: Col; pressure: Col; noise: Col; rssi: Col; awake_s: Col
   } | null
   pm_series: { t: number[]; pm1: Col; pm2_5: Col; pm10: Col } | null
+  pm_avg: PmAverages | null
   recent: Latest[]
 }
 

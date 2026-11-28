@@ -389,6 +389,58 @@ def find_events(wakes):
     return events
 
 
+# WHO global air quality guidelines (2021), Table 0.1, in µg/m³. The 24-hour
+# level is a 99th percentile, so 3-4 days a year over it still meet it.
+# There is no guideline for PM1.
+WHO_PM = {"pm2_5": {"day": 15, "year": 5}, "pm10": {"day": 45, "year": 15}}
+DAY_MIN_HOURS = 18    # a day needs this many hours with a reading to count
+LAST_MIN_HOURS = 12
+
+
+def pm_averages(pms, now):
+    """Averages to set against the WHO guidelines, which are for days and years.
+
+    Readings are averaged into hours first, so a stretch of 1 minute wakes on
+    charge doesn't outweigh the rest of the day. Days are UTC days.
+    """
+    hours = {}
+    for w in pms:
+        h = hours.setdefault(int(w["t"] // 3600), {k: [] for k in WHO_PM})
+        for k in WHO_PM:
+            if num(w["p"], k) is not None:
+                h[k].append(w["p"][k])
+    hourly = {h: {k: statistics.fmean(v) for k, v in vals.items() if v} for h, vals in hours.items()}
+
+    def mean(hs, k):
+        vals = [hourly[h][k] for h in hs if k in hourly[h]]
+        return (statistics.fmean(vals), len(vals)) if vals else (None, 0)
+
+    def block(hs, need):
+        out = {}
+        for k in WHO_PM:
+            v, n = mean(hs, k)
+            out[k] = v if n >= need else None
+        out["hours"] = len(hs)
+        return out
+
+    by_day = {}
+    for h in sorted(hourly):
+        by_day.setdefault(h // 24, []).append(h)
+    days = []
+    for d, hs in by_day.items():
+        row = block(hs, DAY_MIN_HOURS)
+        if any(row[k] is not None for k in WHO_PM):
+            days.append({"day_ts": d * 86400, **row})
+    since = int(now // 3600) - 24
+    return {
+        "who": WHO_PM,
+        "days": days,
+        "last24": block([h for h in hourly if h >= since], LAST_MIN_HOURS),
+        "overall": block(list(hourly), 24),
+        "first_ts": min(hourly) * 3600 if hourly else None,
+    }
+
+
 CONFIG_KEYS = {"INTERVAL_MIN": "interval_min", "PM_EVERY_N": "pm_every_n"}
 
 
@@ -427,7 +479,7 @@ def summarise(dev, now, settings=None):
         "settings": settings,
         "battery": battery_estimate(wakes, cad, float(settings["capacity_mah"])),
         "events": [], "stats": {"wakes": len(wakes)},
-        "series": None, "pm_series": None, "recent": [],
+        "series": None, "pm_series": None, "pm_avg": None, "recent": [],
     }
     if not wakes:
         return out
@@ -468,6 +520,7 @@ def summarise(dev, now, settings=None):
     }
     pstride = max(1, math.ceil(len(pms) / MAX_POINTS))
     ppick = pms[::pstride]
+    out["pm_avg"] = pm_averages(pms, now) if pms else None
     out["pm_series"] = {
         "t": [round(w["t"]) for w in ppick],
         "pm1": [num(w["p"], "pm1") for w in ppick],
