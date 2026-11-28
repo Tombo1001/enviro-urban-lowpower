@@ -105,6 +105,8 @@ A board gets a tab the first time one of its messages reaches the broker. Nothin
 
 **History** charts battery voltage, particulates, temperature, humidity, pressure, noise, WiFi signal and time awake. Hover for values. The last 40 wakes are also there as a table.
 
+The particulates chart marks the [WHO 2021 air quality guideline](https://iris.who.int/handle/10665/345329) levels for a day: 15 µg/m³ for PM2.5 and 45 µg/m³ for PM10. These are limits on a day's average, not on any one reading, so the table under the chart does the averaging. It shows the last 24 hours, how many full days went over, and the average since logging began against the yearly levels of 5 and 15. Readings are averaged into hours first, so a run of 1 minute wakes on charge doesn't outweigh the rest of the day. A UTC day needs 18 hours of readings to count. WHO sets no level for PM1.
+
 #### Local weather
 
 Give a board a location under Settings, and its temperature, humidity and pressure charts gain a dashed line for the weather outside, with hourly rain in a strip under the temperature and pressure charts. The **Local weather** button above the charts hides it again.
