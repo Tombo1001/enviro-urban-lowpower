@@ -365,8 +365,8 @@ const sevLabel: Record<string, string> = { critical: 'Critical', serious: 'Serio
             { name: 'PM10', color: C3, values: data.pm_series.pm10 },
           ]"
           :ref-lines="[
-            { value: data.pm_avg?.who.pm2_5.day ?? 15, label: 'WHO 24 h level, PM2.5', keep: true },
-            { value: data.pm_avg?.who.pm10.day ?? 45, label: 'WHO 24 h level, PM10' },
+            { value: data.pm_avg?.who.pm2_5.day ?? 15, label: 'WHO day, PM2.5', keep: true },
+            { value: data.pm_avg?.who.pm10.day ?? 45, label: 'WHO day, PM10' },
           ]"
         >
           <div v-if="pmRows.length" class="who">

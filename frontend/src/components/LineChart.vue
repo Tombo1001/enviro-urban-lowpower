@@ -334,7 +334,7 @@ svg { display: block; touch-action: pan-y; }
 .pt { stroke: var(--surface); stroke-width: 2; }
 .cross { stroke: var(--axis); stroke-width: 1; }
 .ref { stroke: var(--critical); stroke-width: 1; stroke-dasharray: 4 4; }
-.reflabel { font-size: 11px; fill: var(--ink-2); }
+.reflabel { font-size: 11px; fill: var(--ink-2); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
 .empty {
   height: 176px;
   display: grid;
