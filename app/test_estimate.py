@@ -130,6 +130,7 @@ def main():
         assert len(st.devices["enviro-001"].wakes) == 72 and len(st.devices["enviro-002"].wakes) == 10
         json.dumps(E.summarise(st.devices["enviro-002"], 0), allow_nan=False)
         print("two boards split, junk ignored")
+
     print("ok")
 
 

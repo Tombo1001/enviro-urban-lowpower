@@ -12,6 +12,7 @@ Environment:
   STATIC_DIR       built web page (default ../frontend/dist)
   FIRMWARE_DIR     board firmware to hand out on the Provision tab (default ../firmware)
   PHOTOS           "off" to use the drawn diagrams only
+  WEATHER          "off" to never fetch local weather
   HOST, PORT       listen address (default 0.0.0.0:8870)
 """
 import json
@@ -25,6 +26,7 @@ from urllib.parse import unquote
 
 import mqtt
 import provision
+import weather
 from estimate import DEFAULT_SETTINGS, Store, summarise
 from images import Photos
 
@@ -43,11 +45,13 @@ TOPIC_PREFIX = TOPIC.split("/")[0] if "/" in TOPIC else "enviro"
 
 INTERVALS = {1, 5, 15, 30, 60}
 PM_EVERY = {1, 2, 4, 8, 12}
-DEVICE_KEYS = ("capacity_mah", "charge_ma", "charge_interval_min", "auto", "name")
+DEVICE_KEYS = ("capacity_mah", "charge_ma", "charge_interval_min", "auto", "name", "location")
+WEATHER_ON = os.environ.get("WEATHER", "on").lower() not in ("0", "false", "no", "off")
 AUTO_MAX_S = 24 * 3600
 
 store = Store(DATA_FILE)
 photos = Photos(STATE_DIR)
+local_weather = weather.Weather(STATE_DIR)
 subscriber = None
 lock = threading.Lock()
 cache = {}       # device id -> (key, summary)
@@ -123,7 +127,18 @@ def check_battery_fields(body, allow):
 
 
 def save_device_settings(device_id, body):
-    new = check_battery_fields(body, DEVICE_KEYS)
+    body = dict(body)
+    loc = None
+    has_loc = "location" in body
+    if has_loc:
+        text = body.pop("location")
+        if text is not None and not isinstance(text, str):
+            raise ValueError("location must be text")
+        # Looked up once here, so the page and the weather fetch use coordinates.
+        loc = weather.resolve(text) if text and text.strip() else None
+    new = check_battery_fields(body, DEVICE_KEYS) if body or not has_loc else {}
+    if has_loc:
+        new["location"] = loc
     update_device(device_id, new)
     if "charge_interval_min" in new:
         wake_auto.set()
@@ -176,6 +191,7 @@ def overview():
             "wakes": s["stats"]["wakes"],
             "capacity_mah": s["settings"]["capacity_mah"],
             "charge_ma": s["settings"]["charge_ma"],
+            "location": s["settings"].get("location"),
         })
     with lock:
         defaults = {**DEFAULT_SETTINGS, **settings["defaults"]}
@@ -186,7 +202,24 @@ def overview():
         "mqtt": mqtt_status(),
         "photos": photos.status(),
         "firmware": provision.describe(FIRMWARE_DIR),
+        "weather": WEATHER_ON,
     }
+
+
+def device_weather(device_id):
+    """Hourly local weather over the board's logged span, or why there is none."""
+    with lock:
+        store.refresh()
+        dev = store.devices.get(device_id)
+        if dev is None:
+            return None
+        loc = device_settings(device_id).get("location")
+        first = dev.wakes[0]["t"] if dev.wakes else time.time() - 86400
+    if not WEATHER_ON:
+        return {"location": None, "off": True}
+    if not weather.check_location(loc):
+        return {"location": None}
+    return {"location": loc, **local_weather.get(loc, first)}
 
 
 def mqtt_status():
@@ -273,7 +306,7 @@ def auto_loop():
 
 # ---- http -------------------------------------------------------------------
 
-DEVICE_ROUTE = re.compile(r"^/api/devices/([A-Za-z0-9_.-]{1,64})/(summary|settings|cadence)$")
+DEVICE_ROUTE = re.compile(r"^/api/devices/([A-Za-z0-9_.-]{1,64})/(summary|settings|cadence|weather)$")
 DRAWN = {"board-front", "board-back", "charger", "battery"}
 
 
@@ -311,6 +344,9 @@ class Handler(SimpleHTTPRequestHandler):
             if m and m.group(2) == "summary":
                 summary = get_summary(m.group(1))
                 return self.send_json(200, summary) if summary else self.send_json(404, {"error": "no such board"})
+            if m and m.group(2) == "weather":
+                w = device_weather(m.group(1))
+                return self.send_json(200, w) if w else self.send_json(404, {"error": "no such board"})
             if path.startswith("/img/") and path[5:] in DRAWN:
                 photo = photos.path(path[5:])
                 return self.send_file(photo or os.path.join(STATIC_DIR, "drawn", path[5:] + ".svg"))
