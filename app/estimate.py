@@ -431,7 +431,7 @@ def pm_averages(pms, now):
         row = block(hs, DAY_MIN_HOURS)
         if any(row[k] is not None for k in WHO_PM):
             days.append({"day_ts": d * 86400, **row})
-    since = int(now // 3600) - 24
+    since = int(now // 3600) - 23  # 24 hourly bins, the current one included
     return {
         "who": WHO_PM,
         "days": days,
