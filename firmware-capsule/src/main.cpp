@@ -151,10 +151,15 @@ static bool rtcConfigure(int minutes, bool force = false) {
 
     uint8_t wantCtrl = minutes <= 4 ? 0x82 : 0x83;
     uint8_t wantValue = minutes <= 4 ? minutes * 60 : minutes;
-    if (force || rtcGet(RTC_TIMER_CTRL) != wantCtrl || rtcGet(RTC_TIMER) != wantValue) {
+    // The timer register reads back the count in progress, not the reload
+    // value, so the interval it was last set to is remembered in flash. A
+    // count above the reload value still gives a wrong setting away.
+    int count = rtcGet(RTC_TIMER);
+    if (force || rtcGet(RTC_TIMER_CTRL) != wantCtrl || count > wantValue || prefs.getInt("rtcmin", 0) != minutes) {
         rtcSet(RTC_TIMER_CTRL, 0x03);  // stopped while the value changes
         rtcSet(RTC_TIMER, wantValue);
         rtcSet(RTC_TIMER_CTRL, wantCtrl);
+        prefs.putInt("rtcmin", minutes);
         changed = true;
     }
     int c2 = rtcGet(RTC_CTRL2);
@@ -636,7 +641,7 @@ static bool runWake(const char *wake, bool publishAsDiag) {
             state["rtc_power_lost"] = true;
             rtcSet(RTC_SECONDS, sec & 0x7F);
         }
-        if (rtcConfigure(intervalMin)) state["rtc_reconfigured"] = true;
+        if (rtcConfigure(intervalMin, state["rtc_power_lost"].is<bool>())) state["rtc_reconfigured"] = true;
         rtcClearFlags();
         rtcSetStage(ST_BOOT);
     } else {
@@ -762,6 +767,7 @@ void setup() {
     report();
     rtcTimerTest();
     bool ok = runWake(wake, true);
+    rtcSetStage(ST_DONE);
     LOGF("wake cycle: %s, wifi %lu ms (%s), total %lu ms\n", ok ? "ok" : "FAILED", (unsigned long)wifiMs,
          wifiCached ? "cached AP" : "scan", (unsigned long)millis());
     WiFi.disconnect(true);
