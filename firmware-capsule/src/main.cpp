@@ -18,6 +18,7 @@
 #include <Arduino.h>
 #include <Wire.h>
 #include <WiFi.h>
+#include <WiFiUdp.h>
 #include <Preferences.h>
 #include <ArduinoJson.h>
 #include <SPI.h>
@@ -32,6 +33,10 @@
 #include "config.h"
 
 #define FW "capsule-lp 0.2"
+
+#ifndef NTP_SERVER
+#define NTP_SERVER "pool.ntp.org"
+#endif
 
 #ifndef DIAG
 #define DIAG 0
@@ -169,13 +174,29 @@ static String rtcTime() {
     return out;
 }
 
-// Sets the RTC from NTP. Needs WiFi up. Gives up after 2 s.
+// Sets the RTC from one NTP request. Needs WiFi up. The SDK's own SNTP client
+// waits a random time of up to 5 s before its first request, which is too
+// long to stay awake for, so this asks directly and gives up after 1.5 s.
 static bool rtcSyncClock() {
-    configTime(0, 0, "pool.ntp.org", "time.cloudflare.com");
+    IPAddress server;
+    if (!WiFi.hostByName(NTP_SERVER, server)) return false;
+    WiFiUDP udp;
+    if (!udp.begin(2390)) return false;
+    uint8_t pkt[48] = {0x23};  // version 4, client
+    udp.beginPacket(server, 123);
+    udp.write(pkt, sizeof pkt);
+    udp.endPacket();
     uint32_t t0 = millis();
-    time_t now = 0;
-    while ((now = time(nullptr)) < 1700000000 && millis() - t0 < 2000) nap(20);
-    if (now < 1700000000) return false;
+    int got = 0;
+    while (!(got = udp.parsePacket()) && millis() - t0 < 1500) nap(10);
+    if (got < 48 || udp.read(pkt, 48) != 48) {
+        udp.stop();
+        return false;
+    }
+    udp.stop();
+    uint32_t secs1900 = ((uint32_t)pkt[40] << 24) | ((uint32_t)pkt[41] << 16) | ((uint32_t)pkt[42] << 8) | pkt[43];
+    if (secs1900 < 3900000000UL) return false;  // before 2023: not a real answer
+    time_t now = secs1900 - 2208988800UL;
     struct tm tm;
     gmtime_r(&now, &tm);
     uint8_t v[7] = {bcd(tm.tm_sec), bcd(tm.tm_min), bcd(tm.tm_hour), bcd(tm.tm_mday), (uint8_t)tm.tm_wday,
