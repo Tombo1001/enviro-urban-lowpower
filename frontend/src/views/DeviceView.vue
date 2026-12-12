@@ -341,6 +341,7 @@ const sevLabel: Record<string, string> = { critical: 'Critical', serious: 'Serio
             <BoardFigure src="img/board-back" alt="Enviro Urban, back, with the Pico W" caption="Back" labels="right" :callouts="back" :pulse="latest.ts" />
           </div>
           <div v-if="sdCard" class="sd" :class="sdCard.level">
+            <img class="sdpic" :src="'drawn/microsd.svg'" alt="" />
             <span class="eyebrow">SD card</span>
             <span class="sdstate"><i />{{ sdCard.head }}</span>
             <span class="sdbar" aria-hidden="true"><b :style="{ width: Math.max(sdCard.pct ?? 0, 1.5) + '%' }" /></span>
@@ -503,6 +504,8 @@ const sevLabel: Record<string, string> = { critical: 'Critical', serious: 'Serio
 .sd { --sd: var(--good); --sd-ink: var(--good-ink); }
 .sd.warn { --sd: var(--warning); --sd-ink: var(--ink); }
 .sd.bad { --sd: var(--critical); --sd-ink: var(--critical); }
+.sdpic { width: 30px; height: 41px; flex: none; }
+.sd.bad .sdpic { filter: grayscale(1); opacity: 0.6; }
 .sdstate { display: inline-flex; align-items: center; gap: 7px; font-weight: 700; color: var(--sd-ink); }
 .sdstate i { width: 9px; height: 9px; border-radius: 50%; background: var(--sd); }
 .sdbar { flex: 0 0 120px; height: 8px; border-radius: 4px; background: var(--grid); overflow: hidden; }
