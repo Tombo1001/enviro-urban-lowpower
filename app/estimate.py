@@ -22,6 +22,23 @@ I_FAN_EXTRA_MA = 150.0   # PM fan through the 5 V boost, on top of I_AWAKE_MA (a
 PM_WARMUP_S = 30.0
 SLEEP_UA = 5.0
 DEFAULT_INTERVAL_MIN = 1
+# What differs between the boards. The firmware name in each message picks one.
+#   cell_on_usb: the battery reading is the cell even on USB, because the board
+#   charges it. On the Urban a USB reading is the 5 V rail.
+MODELS = {
+    "urban": {"model": "urban", "label": "Enviro Urban", "pm": True, "noise": True,
+              "cell_on_usb": False, "sleep_ua": SLEEP_UA},
+    # 35 uA is M5Stack's quoted standby current, not a measurement.
+    "capsule": {"model": "capsule", "label": "M5Capsule with ENV IV", "pm": False, "noise": False,
+                "cell_on_usb": True, "sleep_ua": 35.0},
+}
+
+
+def model_of(wakes):
+    fw = str(wakes[-1]["p"].get("fw") or "") if wakes else ""
+    return MODELS["capsule" if fw.startswith("capsule") else "urban"]
+
+
 DEFAULT_PM_EVERY = 4
 # The worst drain seen in early testing was about 3.6 times the model. Until a
 # fit exists, that ratio is the pessimistic bound.
@@ -270,7 +287,7 @@ def fit_run(batt, run, capacity):
     return out
 
 
-def battery_estimate(wakes, cad, capacity=CAPACITY_MAH):
+def battery_estimate(wakes, cad, capacity=CAPACITY_MAH, sleep_ua=SLEEP_UA):
     batt = [w for w in wakes if w["p"].get("usb") == 0 and num(w["p"], "battery_v")]
     if not batt:
         return None
@@ -281,7 +298,7 @@ def battery_estimate(wakes, cad, capacity=CAPACITY_MAH):
     pm = [wake_charge(w["p"]) for w in wakes[-200:] if is_pm_wake(w["p"])]
     q_base = statistics.median(base) if base else 5.5 * I_AWAKE_MA / 3600
     q_pm = statistics.median(pm) if pm else (38 * I_AWAKE_MA + PM_WARMUP_S * I_FAN_EXTRA_MA) / 3600
-    sleep_day = SLEEP_UA * 24 / 1000
+    sleep_day = sleep_ua * 24 / 1000
 
     # Use the newest run that has a usable fit. An older one is carried over
     # while the current run is too short, or while the cell is charging.
@@ -398,6 +415,8 @@ def config_state(dev):
         return None
     last = dev.sets[-1]
     wanted = {field: last["p"][key] for key, field in CONFIG_KEYS.items() if key in last["p"]}
+    if not model_of(dev.wakes)["pm"]:
+        wanted.pop("pm_every_n", None)   # nothing on the board to apply it
     if not wanted:
         return None
     since = [w for w in dev.wakes if w["t"] >= last["t"]]
@@ -417,15 +436,19 @@ def config_state(dev):
 def summarise(dev, now, settings=None):
     wakes, pms = dev.wakes, dev.pm
     cad = cadence(wakes)
+    model = model_of(wakes)
+    if not model["pm"]:
+        cad["pm_every_n"] = 0
     settings = {**DEFAULT_SETTINGS, **(settings or {})}
     out = {
         "now": now,
-        "device": {"id": dev.id, "fw": None},
+        "device": {"id": dev.id, "fw": None, **{k: model[k] for k in ("model", "label", "pm", "noise", "cell_on_usb")}},
+        "cell": None,
         "cadence": cad,
         "config": config_state(dev),
         "latest": None, "latest_pm": None,
         "settings": settings,
-        "battery": battery_estimate(wakes, cad, float(settings["capacity_mah"])),
+        "battery": battery_estimate(wakes, cad, float(settings["capacity_mah"]), model["sleep_ua"]),
         "events": [], "stats": {"wakes": len(wakes)},
         "series": None, "pm_series": None, "recent": [],
     }
@@ -435,6 +458,9 @@ def summarise(dev, now, settings=None):
     last = wakes[-1]
     out["device"]["fw"] = last["p"].get("fw")
     out["latest"] = {"ts": last["t"], **last["p"]}
+    if model["cell_on_usb"] and last["p"].get("usb") == 1 and num(last["p"], "battery_v"):
+        # On charge the voltage reads high, so this is not a charge level.
+        out["cell"] = {"v": last["p"]["battery_v"], "ts": last["t"]}
     if pms:
         out["latest_pm"] = {"ts": pms[-1]["t"], **pms[-1]["p"]}
 
@@ -454,10 +480,11 @@ def summarise(dev, now, settings=None):
     if pick[-1] is not last:
         pick.append(last)
     on_batt = [w["p"].get("usb") == 0 for w in pick]
+    cell = [b or model["cell_on_usb"] for b in on_batt]
     out["series"] = {
         "t": [round(w["t"]) for w in pick],
         "usb": [0 if b else 1 for b in on_batt],
-        "battery_v": [num(w["p"], "battery_v") if b else None for w, b in zip(pick, on_batt)],
+        "battery_v": [num(w["p"], "battery_v") if b else None for w, b in zip(pick, cell)],
         "battery_v_load": [num(w["p"], "battery_v_load") if b else None for w, b in zip(pick, on_batt)],
         "temperature": [num(w["p"], "temperature") for w in pick],
         "humidity": [num(w["p"], "humidity") for w in pick],

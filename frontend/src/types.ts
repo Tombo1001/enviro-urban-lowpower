@@ -72,7 +72,19 @@ export interface Weather {
 
 export interface Summary {
   now: number
-  device: { id: string | null; fw: string | null }
+  device: {
+    id: string | null
+    fw: string | null
+    model: 'urban' | 'capsule'
+    label: string
+    /** Which sensors the board has. Panels for the others are hidden. */
+    pm: boolean
+    noise: boolean
+    /** The battery reading is the cell even on USB, where the board charges it. */
+    cell_on_usb: boolean
+  }
+  /** The cell's voltage on USB, for boards that read it there. */
+  cell: { v: number; ts: number } | null
   cadence: { interval_min: number; pm_every_n: number; source: 'reported' | 'assumed' }
   config: {
     ts: number

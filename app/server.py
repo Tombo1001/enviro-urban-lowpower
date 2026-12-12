@@ -241,6 +241,8 @@ def publish_config(device_id, interval, every):
         # Keep any other keys from the last config message.
         payload = dict(dev.sets[-1]["p"]) if dev.sets else {}
     payload.update({"INTERVAL_MIN": interval, "PM_EVERY_N": every})
+    if not every:
+        del payload["PM_EVERY_N"]   # a board with no particulate sensor
     mqtt.publish_retained(f"{TOPIC_PREFIX}/{device_id}/set", json.dumps(payload, separators=(",", ":")))
     return payload
 
@@ -248,8 +250,13 @@ def publish_config(device_id, interval, every):
 def send_cadence(device_id, body):
     """Publish a retained config message for the board to read at its next wake."""
     interval, every = body.get("interval_min"), body.get("pm_every_n")
-    if interval not in INTERVALS or every not in PM_EVERY:
-        raise ValueError("interval_min or pm_every_n is not one of the allowed values")
+    summary = get_summary(device_id)
+    if summary and not summary["device"]["pm"]:
+        every = 0
+    elif every not in PM_EVERY:
+        raise ValueError("pm_every_n is not one of the allowed values")
+    if interval not in INTERVALS:
+        raise ValueError("interval_min is not one of the allowed values")
     with lock:
         auto = device_settings(device_id).get("auto") or {}
     if auto.get("active"):
@@ -307,7 +314,7 @@ def auto_loop():
 # ---- http -------------------------------------------------------------------
 
 DEVICE_ROUTE = re.compile(r"^/api/devices/([A-Za-z0-9_.-]{1,64})/(summary|settings|cadence|weather)$")
-DRAWN = {"board-front", "board-back", "charger", "battery"}
+DRAWN = {"board-front", "board-back", "charger", "battery", "capsule", "env-iv"}
 
 
 class Handler(SimpleHTTPRequestHandler):

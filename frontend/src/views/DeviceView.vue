@@ -56,9 +56,13 @@ const intervalS = computed(() => (data.value?.cadence.interval_min ?? 1) * 60)
 const nextDue = computed(() => (latest.value ? latest.value.ts + intervalS.value : null))
 const overdue = computed(() => (latest.value ? now.value - latest.value.ts > 1.5 * intervalS.value + 45 : false))
 
+const dev = computed(() => data.value?.device)
+const isCapsule = computed(() => dev.value?.model === 'capsule')
+
 const cadenceText = computed(() => {
   const c = data.value?.cadence
   if (!c) return ''
+  if (!dev.value?.pm) return `every ${c.interval_min} min${c.source === 'assumed' ? ' (assumed)' : ''}`
   const pm = c.pm_every_n ? `PM every ${c.pm_every_n === 1 ? 'wake' : c.pm_every_n + ' wakes'}` : 'PM off'
   return `every ${c.interval_min} min, ${pm}${c.source === 'assumed' ? ' (assumed)' : ''}`
 })
@@ -109,6 +113,50 @@ const back = computed<Callout[]>(() => {
       id: 'usb', tag: 'Power', x: 50, y: 94, ly: 90, value: onUsb.value ? 'USB' : b?.charging ? 'Charging' : 'Battery',
       sub: onUsb.value ? `${fix(l.battery_v, 2)} V rail, not charging the cell` : b?.charging ? 'charger on the cell' : b?.sag_mv_latest != null ? `fan sag ${fix(b.sag_mv_latest, 0)} mV` : undefined,
     },
+  ]
+})
+
+// The Capsule and its ENV IV unit. Hotspots are placed on M5Stack's photos.
+const capsule = computed<Callout[]>(() => {
+  const l = latest.value
+  const b = data.value?.battery
+  const cell = data.value?.cell
+  if (!l) return []
+  const rssi = l.rssi
+  const badReset = l.usb === 0 && l.reset_cause != null && l.reset_cause !== 'power_on'
+  return [
+    {
+      id: 'wake', tag: 'Wake', x: 30, y: 19, ly: 9, value: l.wake ?? '–',
+      sub: overdue.value ? 'next wake overdue' : nextDue.value ? `next about ${clock(nextDue.value)}` : undefined,
+      status: overdue.value ? 'warning' : undefined,
+    },
+    {
+      id: 'wifi', tag: 'WiFi', x: 48, y: 31, ly: 28, value: fix(rssi, 0), unit: 'dBm',
+      sub: rssi == null ? '' : rssi > -60 ? 'strong' : rssi > -72 ? 'fair' : 'weak',
+    },
+    cell
+      ? { id: 'batt', tag: 'Batt', x: 14, y: 50, ly: 47, value: fix(cell.v, 3), unit: 'V', sub: 'cell on charge' }
+      : {
+          id: 'batt', tag: 'Batt', x: 14, y: 50, ly: 47, value: fix(b?.v_last, 3), unit: 'V',
+          sub: b ? `${fix(b.soc, 0)}% charge` : 'no battery reading', status: b?.low ? 'critical' : undefined,
+        },
+    {
+      id: 'mcu', tag: 'ESP32-S3', x: 56, y: 43, ly: 66, value: l.awake_ms == null ? '–' : (l.awake_ms / 1000).toFixed(1), unit: 's awake',
+      sub: `reset: ${l.reset_cause ?? 'unknown'}`, status: badReset ? 'warning' : undefined,
+    },
+    {
+      id: 'usb', tag: 'Power', x: 74, y: 64, ly: 87, value: onUsb.value ? 'USB' : 'Battery',
+      sub: onUsb.value ? 'charging the cell' : 'off between wakes',
+    },
+  ]
+})
+
+const envUnit = computed<Callout[]>(() => {
+  const l = latest.value
+  if (!l) return []
+  return [
+    { id: 'sht', tag: 'SHT40', x: 40, y: 25, ly: 28, value: fix(l.temperature, 1), unit: '°C', sub: `${fix(l.humidity, 0)}% RH` },
+    { id: 'bmp', tag: 'BMP280', x: 55, y: 38, ly: 68, value: fix(l.pressure, 0), unit: 'hPa' },
   ]
 })
 
@@ -267,10 +315,15 @@ const sevLabel: Record<string, string> = { critical: 'Critical', serious: 'Serio
         <div class="col">
         <section class="card diagram">
           <div class="eyebrow">Last reading, {{ dateTime(latest.ts) }}</div>
-          <div class="boards">
+          <div v-if="isCapsule" class="boards">
+            <BoardFigure src="img/capsule" alt="M5Capsule" caption="Capsule" labels="left" :callouts="capsule" :pulse="latest.ts" :img-aspect="520 / 540" />
+            <BoardFigure src="img/env-iv" alt="M5Stack ENV IV unit" caption="ENV IV" labels="right" :callouts="envUnit" :pulse="latest.ts" :img-aspect="1" />
+          </div>
+          <div v-else class="boards">
             <BoardFigure src="img/board-front" alt="Enviro Urban, front" caption="Front" labels="left" :callouts="front" :pulse="latest.ts" />
             <BoardFigure src="img/board-back" alt="Enviro Urban, back, with the Pico W" caption="Back" labels="right" :callouts="back" :pulse="latest.ts" />
           </div>
+          <template v-if="!isCapsule">
           <div class="chargerhead">
             <span class="eyebrow">Charger, Adafruit Micro Lipo{{ charge ? '' : ', not charging' }}</span>
             <CogButton label="Set charge rate" @click="rateDialog?.open()" />
@@ -286,6 +339,7 @@ const sevLabel: Record<string, string> = { critical: 'Critical', serious: 'Serio
             The Micro Lipo charges at 100 mA unless its 500 mA jumper is soldered closed. The board can't measure
             charge current, so time to full is counted from this setting.
           </SettingsDialog>
+          </template>
         </section>
       <section class="card events" :class="{ quiet: !flagged.length }">
         <div class="eyebrow">Faults and notices</div>
@@ -303,10 +357,15 @@ const sevLabel: Record<string, string> = { critical: 'Critical', serious: 'Serio
       </section>
 
         </div>
-        <BatteryCard v-if="data.battery" :device-id="id" :battery="data.battery" :cadence="data.cadence" :config="data.config" :settings="data.settings" :save-settings="saveSettings" :next-due="nextDue" :on-usb="onUsb" :now="now" @sent="load" />
+        <BatteryCard v-if="data.battery" :has-pm="data.device.pm" :device-id="id" :battery="data.battery" :cadence="data.cadence" :config="data.config" :settings="data.settings" :save-settings="saveSettings" :next-due="nextDue" :on-usb="onUsb" :now="now" @sent="load" />
         <section v-else class="card">
           <div class="eyebrow">Battery life left</div>
-          <p>No battery readings yet. Every wake so far was on USB.</p>
+          <p v-if="data.cell">
+            On USB and charging. The cell read <b class="num">{{ fix(data.cell.v, 3) }} V</b> at {{ clock(data.cell.ts) }}.
+            A voltage taken on charge reads high, so there is no charge level or days left yet. Both appear once the
+            board has sent a reading from battery.
+          </p>
+          <p v-else>No battery readings yet. Every wake so far was on USB.</p>
         </section>
       </div>
 
@@ -327,15 +386,15 @@ const sevLabel: Record<string, string> = { critical: 'Critical', serious: 'Serio
       <div v-if="data.series" class="charts">
         <LineChart
           title="Battery voltage" unit="V" :digits="3" :t="data.series.t" :domain="domain" :min-span="0.03"
-          :series="[
+          :series="data.device.pm ? [
             { name: 'Before WiFi', color: C1, values: data.series.battery_v },
             { name: 'Fan running', color: C2, values: data.series.battery_v_load, dots: true },
-          ]"
+          ] : [{ name: 'Before WiFi', color: C1, values: data.series.battery_v }]"
           :ref-lines="[{ value: 3.6, label: 'low, 3.6 V' }, { value: 3.5, label: 'empty, 3.5 V' }]"
-          note="Battery wakes only. Wakes on USB are left out."
+          :note="data.device.cell_on_usb ? 'Includes wakes on USB, where the cell is on charge and reads high.' : 'Battery wakes only. Wakes on USB are left out.'"
         />
         <LineChart
-          v-if="data.pm_series" title="Particulates" unit="µg/m³" :digits="1" :t="data.pm_series.t" :domain="domain" :min-span="4"
+          v-if="data.device.pm && data.pm_series" title="Particulates" unit="µg/m³" :digits="1" :t="data.pm_series.t" :domain="domain" :min-span="4"
           :series="[
             { name: 'PM1', color: C1, values: data.pm_series.pm1 },
             { name: 'PM2.5', color: C2, values: data.pm_series.pm2_5 },
@@ -360,9 +419,9 @@ const sevLabel: Record<string, string> = { critical: 'Critical', serious: 'Serio
           :series="withOutside('Pressure', data.series.pressure, outsidePressure, pressureShift ? 'Outside, moved' : 'Outside')"
           :note="pressureNote"
         />
-        <LineChart title="Noise" unit="V p-p" :digits="3" :t="data.series.t" :domain="domain" :min-span="0.03" :series="[{ name: 'Noise', color: C1, values: data.series.noise }]" />
+        <LineChart v-if="data.device.noise" title="Noise" unit="V p-p" :digits="3" :t="data.series.t" :domain="domain" :min-span="0.03" :series="[{ name: 'Noise', color: C1, values: data.series.noise }]" />
         <LineChart title="WiFi signal" unit="dBm" :digits="0" :t="data.series.t" :domain="domain" :min-span="15" :series="[{ name: 'RSSI', color: C1, values: data.series.rssi }]" />
-        <LineChart title="Time awake per wake" unit="s" :digits="0" :t="data.series.t" :domain="domain" :min-span="6" :series="[{ name: 'Awake', color: C1, values: data.series.awake_s }]" note="About 5 s normally, about 40 s when the PM fan runs." />
+        <LineChart title="Time awake per wake" unit="s" :digits="0" :t="data.series.t" :domain="domain" :min-span="6" :series="[{ name: 'Awake', color: C1, values: data.series.awake_s }]" :note="data.device.pm ? 'About 5 s normally, about 40 s when the PM fan runs.' : undefined" />
       </div>
 
       <details class="card table">
@@ -370,18 +429,18 @@ const sevLabel: Record<string, string> = { critical: 'Critical', serious: 'Serio
         <div class="scroll">
           <table class="num">
             <thead>
-              <tr><th>Time</th><th>Power</th><th>V</th><th>V fan</th><th>°C</th><th>% RH</th><th>hPa</th><th>Noise</th><th>dBm</th><th>Awake s</th><th>Wake</th><th>Reset</th></tr>
+              <tr><th>Time</th><th>Power</th><th>V</th><th v-if="data.device.pm">V fan</th><th>°C</th><th>% RH</th><th>hPa</th><th v-if="data.device.noise">Noise</th><th>dBm</th><th>Awake s</th><th>Wake</th><th>Reset</th></tr>
             </thead>
             <tbody>
               <tr v-for="w in data.recent" :key="w.ts">
                 <td>{{ clockSec(w.ts) }}</td>
                 <td>{{ w.usb ? 'USB' : 'battery' }}</td>
                 <td>{{ fix(w.battery_v, 3) }}</td>
-                <td>{{ fix(w.battery_v_load, 3) }}</td>
+                <td v-if="data.device.pm">{{ fix(w.battery_v_load, 3) }}</td>
                 <td>{{ fix(w.temperature, 2) }}</td>
                 <td>{{ fix(w.humidity, 1) }}</td>
                 <td>{{ fix(w.pressure, 2) }}</td>
-                <td>{{ fix(w.noise, 3) }}</td>
+                <td v-if="data.device.noise">{{ fix(w.noise, 3) }}</td>
                 <td>{{ fix(w.rssi, 0) }}</td>
                 <td>{{ w.awake_ms == null ? '–' : (w.awake_ms / 1000).toFixed(1) }}</td>
                 <td>{{ w.wake }}</td>
@@ -394,7 +453,7 @@ const sevLabel: Record<string, string> = { critical: 'Critical', serious: 'Serio
 
       <footer>
         {{ data.stats.wakes }} wakes logged since {{ dateTime(data.stats.first_ts ?? 0) }},
-        {{ data.stats.battery_wakes }} on battery, {{ data.stats.pm_wakes }} with a PM reading,
+        {{ data.stats.battery_wakes }} on battery,<template v-if="data.device.pm"> {{ data.stats.pm_wakes }} with a PM reading,</template>
         {{ data.stats.missed_gaps }} missed-wake gaps. {{ credits }}
       </footer>
     </template>

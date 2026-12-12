@@ -47,6 +47,13 @@ def _battery(im):
     return im
 
 
+def _crop_800(box):
+    def process(im):
+        # M5Stack's shots are 800 px square on a white background.
+        return im.resize((800, 800)).crop(box)
+    return process
+
+
 SOURCES = {
     "board-front": {
         "url": "https://cdn.shopify.com/s/files/1/0174/1800/products/EnviroUrban_1of3.jpg?width=1200",
@@ -59,6 +66,14 @@ SOURCES = {
     "charger": {
         "url": "https://cdn-shop.adafruit.com/970x728/4410-04.jpg",
         "credit": "Adafruit", "aspect": 970 / 728, "process": _charger,
+    },
+    "capsule": {
+        "url": "https://static-cdn.m5stack.com/resource/docs/products/core/M5Capsule/img-2456a4fc-6a0c-4dcd-9998-ddfee4d62674.webp",
+        "credit": "M5Stack", "aspect": 1.0, "process": _crop_800((140, 130, 660, 670)),
+    },
+    "env-iv": {
+        "url": "https://cdn.shopify.com/s/files/1/0056/7689/2250/files/3_aa7a751d-b83f-47f6-b418-831e4513a7ec.webp?v=1692927450",
+        "credit": "M5Stack", "aspect": 1.0, "process": _crop_800((140, 150, 640, 650)),
     },
     "battery": {
         "url": "https://www.dnkpower.com/wp-content/uploads/2023/05/3.7v-2000mAh-Lipo-Battery-1200x1200.jpg",
