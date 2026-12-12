@@ -380,7 +380,7 @@ const sevLabel: Record<string, string> = { critical: 'Critical', serious: 'Serio
       </section>
 
         </div>
-        <BatteryCard v-if="data.battery" :has-pm="data.device.pm" :device-id="id" :battery="data.battery" :cadence="data.cadence" :config="data.config" :settings="data.settings" :save-settings="saveSettings" :next-due="nextDue" :on-usb="onUsb" :now="now" @sent="load" />
+        <BatteryCard v-if="data.battery" :has-pm="data.device.pm" :charges-on-usb="data.device.cell_on_usb" :device-id="id" :battery="data.battery" :cadence="data.cadence" :config="data.config" :settings="data.settings" :save-settings="saveSettings" :next-due="nextDue" :on-usb="onUsb" :now="now" @sent="load" />
         <section v-else class="card">
           <div class="eyebrow">Battery life left</div>
           <p v-if="data.cell">

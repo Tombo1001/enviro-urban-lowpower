@@ -19,6 +19,8 @@ const props = defineProps<{
   now: number
   /** False for a board with no particulate sensor: its PM controls are hidden. */
   hasPm: boolean
+  /** True for a board with its own charger, which charges the cell on USB. */
+  chargesOnUsb: boolean
 }>()
 const emit = defineEmits<{ sent: [] }>()
 const b = computed(() => props.battery)
@@ -195,7 +197,7 @@ const whatIf = computed(() => {
       {{ emptyText }}<template v-if="measured">, likely range {{ rangeText }}</template>.
     </p>
     <p v-if="onUsb" class="flag">
-      <span class="mark usb" />On USB now. The board has no charger, so USB neither drains nor charges the cell. These figures apply once it is unplugged.
+      <span class="mark usb" /><template v-if="chargesOnUsb">On USB now, and the board is charging the cell. These figures come from its last readings on battery and apply once it is unplugged.</template><template v-else>On USB now. The board has no charger, so USB neither drains nor charges the cell. These figures apply once it is unplugged.</template>
     </p>
     <p v-if="b.low" class="flag">
       <span class="mark low" />Low voltage. The cell is under {{ b.low_v }} V.
@@ -207,7 +209,7 @@ const whatIf = computed(() => {
         <span class="eyebrow">Battery, {{ fix(b.capacity_mah, 0) }} mAh</span>
         <CogButton label="Set battery capacity" @click="capacityDialog?.open()" />
       </div>
-      <BatteryMeter :soc="charge ? charge.soc : b.soc" :charging="!!charge" />
+      <BatteryMeter :soc="charge ? charge.soc : b.soc" :charging="!!charge" :plain="chargesOnUsb" />
       <div class="meterlabels">
         <span>{{ charge ? 'Charge counted in, not measured' : 'Charge read from voltage' }}</span>
         <span class="num">{{ fix(b.v, 3) }} V{{ charge ? ' on charge' : '' }}</span>

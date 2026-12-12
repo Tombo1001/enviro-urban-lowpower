@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-const props = defineProps<{ soc: number; charging: boolean }>()
-const photo = 'img/battery' // the fetched photo, or the drawn cell
+const props = defineProps<{ soc: number; charging: boolean; plain?: boolean }>()
+// The fetched photo, or the drawn cell. The photo is the Urban's 2000 mAh cell,
+// so a board with a different one gets the drawing.
+const photo = computed(() => (props.plain ? 'drawn/battery.svg' : 'img/battery'))
 const pct = computed(() => Math.max(0, Math.min(100, props.soc)))
 // Red under 20%, amber under 50%, green above.
 const level = computed(() => (pct.value < 20 ? 'red' : pct.value < 50 ? 'amber' : 'green'))
