@@ -433,6 +433,22 @@ def config_state(dev):
             "error": error, "wakes_since": len(since)}
 
 
+def sd_state(wakes):
+    """The board's SD card, from the newest wakes that mention it, or None.
+    Size and usage come less often than the rest, so they are looked up apart."""
+    last = next((w for w in reversed(wakes[-200:]) if "sd" in w["p"]), None)
+    if last is None:
+        return None
+    p = last["p"]
+    out = {"ts": last["t"], "ok": p.get("sd") == 1, "error": p.get("sd_error"),
+           "log_kb": num(p, "sd_log_kb"), "total_mb": None, "used_mb": None, "used_pct": None, "size_ts": None}
+    sized = next((w for w in reversed(wakes[-200:]) if num(w["p"], "sd_total_mb")), None)
+    if sized and out["ok"]:
+        total, used = sized["p"]["sd_total_mb"], num(sized["p"], "sd_used_mb") or 0
+        out.update(total_mb=total, used_mb=used, used_pct=100 * used / total, size_ts=sized["t"])
+    return out
+
+
 def summarise(dev, now, settings=None):
     wakes, pms = dev.wakes, dev.pm
     cad = cadence(wakes)
@@ -443,7 +459,7 @@ def summarise(dev, now, settings=None):
     out = {
         "now": now,
         "device": {"id": dev.id, "fw": None, **{k: model[k] for k in ("model", "label", "pm", "noise", "cell_on_usb")}},
-        "cell": None,
+        "cell": None, "sd": None,
         "cadence": cad,
         "config": config_state(dev),
         "latest": None, "latest_pm": None,
@@ -464,6 +480,7 @@ def summarise(dev, now, settings=None):
     if pms:
         out["latest_pm"] = {"ts": pms[-1]["t"], **pms[-1]["p"]}
 
+    out["sd"] = sd_state(wakes)
     events = find_events(wakes)
     out["events"] = events[::-1][:200]
     out["stats"] = {

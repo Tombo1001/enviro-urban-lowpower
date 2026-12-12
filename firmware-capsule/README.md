@@ -63,6 +63,22 @@ The firmware keeps the access point's channel and address in flash and passes bo
 
 A static address (`WIFI_STATIC_IP` in `config.h`) also skips DHCP.
 
+## SD card log
+
+With a microSD card in the slot, every wake appends one line to `/<NAME>.csv`, whether or not the reading reached the broker:
+
+```
+time_utc,wake,battery_v,temperature_c,humidity_pct,pressure_hpa,rssi_dbm,awake_ms,sent
+```
+
+- `sent` is 1 when the broker acknowledged the reading. Lines with 0 are the ones the dashboard never saw.
+- The card can be FAT32 or exFAT, so a 128 GB card works as it comes.
+- Timestamps come from the RTC, which is set over NTP the first time WiFi connects and again on every button or power-on wake. Until then the time column is empty.
+- Each message carries `sd` (1 or 0) and `sd_log_kb`. Every eighth wake, and every button or power-on wake, also carries `sd_total_mb` and `sd_used_mb`. Counting free space reads the card's whole allocation map, so it isn't done every wake.
+- A board without a card sends `sd: 0` with `sd_error`, and carries on.
+
+**With no network.** After three wakes in a row that can't reach WiFi, only every eighth wake tries again. The others read the sensors, write the line and switch off, without the `WIFI_TIMEOUT_S` wait. A button press always tries. The log is not replayed to MQTT when the network comes back. The card is the record for that period.
+
 ## MQTT output
 
 `<topic>/state`, retained:
@@ -77,6 +93,7 @@ The values above show the shape, not a measurement.
 
 - `pm_every_n` is always 0. The board has no particulate sensor, and the dashboard reads 0 as "PM off".
 - `awake_ms` counts from the start of the Arduino core, so it misses the bootloader.
-- Optional fields: `last_fault`, `last_error`, `rtc_power_lost`, `rtc_reconfigured`, `rtc_missing`, `sensor_error`, `config_changed`, `config_error`.
+- `time` is the RTC's clock in UTC, once it has been set.
+- Optional fields: `clock_error`, `last_fault`, `last_error`, `rtc_power_lost`, `rtc_reconfigured`, `rtc_missing`, `sensor_error`, `config_changed`, `config_error`.
 
 Remote settings on `<topic>/set`: `INTERVAL_MIN`, `TEMP_OFFSET`, `VBAT_CAL`, `LOW_BATTERY_V`, `HA_DISCOVERY`. `PM_EVERY_N` is accepted and ignored, because the dashboard sends it to every board.

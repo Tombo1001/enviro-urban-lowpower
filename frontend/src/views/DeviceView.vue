@@ -160,6 +160,23 @@ const envUnit = computed<Callout[]>(() => {
   ]
 })
 
+function size(mb: number) {
+  return mb >= 1024 ? `${(mb / 1024).toFixed(mb >= 10240 ? 0 : 1)} GB` : `${mb.toFixed(0)} MB`
+}
+/** Green under 70% full, amber to 90%, red above that or when the card failed. */
+const sdCard = computed(() => {
+  const s = data.value?.sd
+  if (!s) return null
+  if (!s.ok) return { level: 'bad', head: 'Not logging', detail: s.error ?? 'card error', pct: null as number | null }
+  const pct = s.used_pct
+  const level = pct == null ? 'ok' : pct >= 90 ? 'bad' : pct >= 70 ? 'warn' : 'ok'
+  const log = s.log_kb == null ? '' : `log file ${s.log_kb >= 1024 ? (s.log_kb / 1024).toFixed(1) + ' MB' : s.log_kb + ' KB'}`
+  const usage = s.total_mb == null || s.used_mb == null
+    ? 'size not read yet'
+    : `${size(s.used_mb)} of ${size(s.total_mb)} used (${pct! < 0.1 ? 'under 0.1' : pct!.toFixed(pct! < 10 ? 1 : 0)}%)`
+  return { level, head: 'Logging every wake', detail: [usage, log].filter(Boolean).join(' · '), pct }
+})
+
 async function saveSettings(patch: Partial<Summary['settings']>) {
   const r = await fetch(`${api.value}/settings`, {
     method: 'POST',
@@ -323,6 +340,12 @@ const sevLabel: Record<string, string> = { critical: 'Critical', serious: 'Serio
             <BoardFigure src="img/board-front" alt="Enviro Urban, front" caption="Front" labels="left" :callouts="front" :pulse="latest.ts" />
             <BoardFigure src="img/board-back" alt="Enviro Urban, back, with the Pico W" caption="Back" labels="right" :callouts="back" :pulse="latest.ts" />
           </div>
+          <div v-if="sdCard" class="sd" :class="sdCard.level">
+            <span class="eyebrow">SD card</span>
+            <span class="sdstate"><i />{{ sdCard.head }}</span>
+            <span class="sdbar" aria-hidden="true"><b :style="{ width: Math.max(sdCard.pct ?? 0, 1.5) + '%' }" /></span>
+            <span class="sddetail num">{{ sdCard.detail }}</span>
+          </div>
           <template v-if="!isCapsule">
           <div class="chargerhead">
             <span class="eyebrow">Charger, Adafruit Micro Lipo{{ charge ? '' : ', not charging' }}</span>
@@ -476,6 +499,15 @@ const sevLabel: Record<string, string> = { critical: 'Critical', serious: 'Serio
 .diagram { background: var(--white); }
 .chargerhead { display: flex; justify-content: space-between; align-items: center; margin: 22px 0 10px; padding-top: 16px; border-top: 1px solid var(--grid); }
 .boards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
+.sd { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--grid); font-size: 13.5px; }
+.sd { --sd: var(--good); --sd-ink: var(--good-ink); }
+.sd.warn { --sd: var(--warning); --sd-ink: var(--ink); }
+.sd.bad { --sd: var(--critical); --sd-ink: var(--critical); }
+.sdstate { display: inline-flex; align-items: center; gap: 7px; font-weight: 700; color: var(--sd-ink); }
+.sdstate i { width: 9px; height: 9px; border-radius: 50%; background: var(--sd); }
+.sdbar { flex: 0 0 120px; height: 8px; border-radius: 4px; background: var(--grid); overflow: hidden; }
+.sdbar b { display: block; height: 100%; background: var(--sd); }
+.sddetail { color: var(--ink-2); }
 /* Four rows show. Older entries scroll. */
 .events ul { list-style: none; margin: 10px 0 0; padding: 0 10px 0 0; max-height: 150px; overflow-y: auto; scrollbar-gutter: stable; }
 .events ul:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; }

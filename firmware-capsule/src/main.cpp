@@ -20,6 +20,9 @@
 #include <WiFi.h>
 #include <Preferences.h>
 #include <ArduinoJson.h>
+#include <SPI.h>
+#include <SdFat.h>
+#include <time.h>
 #include <esp_task_wdt.h>
 #include <esp_sleep.h>
 #include <esp_timer.h>
@@ -28,7 +31,7 @@
 
 #include "config.h"
 
-#define FW "capsule-lp 0.1"
+#define FW "capsule-lp 0.2"
 
 #ifndef DIAG
 #define DIAG 0
@@ -44,6 +47,10 @@ static const int PIN_INT_SDA = 8;    // RTC and IMU
 static const int PIN_INT_SCL = 10;
 static const int PIN_EXT_SDA = 13;   // Grove port
 static const int PIN_EXT_SCL = 15;
+static const int PIN_SD_CS = 11;     // microSD slot
+static const int PIN_SD_MOSI = 12;
+static const int PIN_SD_CLK = 14;
+static const int PIN_SD_MISO = 39;
 
 static const uint8_t ADDR_RTC = 0x51;
 static const uint8_t ADDR_SHT40 = 0x44;
@@ -108,7 +115,7 @@ static bool i2cWrite(TwoWire &w, uint8_t addr, uint8_t reg, uint8_t val) {
 // spare RAM, so the stage marker lives in the minute-alarm register with the
 // alarm switched off (bit 7 set).
 static const uint8_t RTC_CTRL1 = 0x00, RTC_CTRL2 = 0x01, RTC_SECONDS = 0x02;
-static const uint8_t RTC_ALARM_MIN = 0x09, RTC_CLKOUT = 0x0D, RTC_TIMER_CTRL = 0x0E, RTC_TIMER = 0x0F;
+static const uint8_t RTC_ALARM_MIN = 0x09, RTC_ALARM_HOUR = 0x0A, RTC_CLKOUT = 0x0D, RTC_TIMER_CTRL = 0x0E, RTC_TIMER = 0x0F;
 static const uint8_t CTRL2_AF = 0x08, CTRL2_TF = 0x04, CTRL2_AIE = 0x02, CTRL2_TIE = 0x01, CTRL2_TITP = 0x10;
 static bool rtcOk = false;
 
@@ -134,6 +141,51 @@ static void rtcClearFlags() {
 static void rtcSetStage(uint8_t stage) {
     currentStage = stage;
     if (rtcOk) rtcSet(RTC_ALARM_MIN, 0x80 | (stage & 0x07));
+}
+
+// A wake counter, 0..7, kept in the hour-alarm register the same way. Slow jobs
+// run when it comes round to 0, which is every eighth wake.
+static uint8_t wakeCount = 0;
+
+static void rtcLoadCount() {
+    int v = rtcOk ? rtcGet(RTC_ALARM_HOUR) : -1;
+    wakeCount = v < 0 ? 0 : (v & 0x07);
+}
+
+static void rtcSaveNextCount() {
+    if (rtcOk) rtcSet(RTC_ALARM_HOUR, 0x80 | ((wakeCount + 1) & 0x07));
+}
+
+static uint8_t bcd(int v) { return ((v / 10) << 4) | (v % 10); }
+static int unbcd(uint8_t v) { return (v >> 4) * 10 + (v & 0x0F); }
+
+// The RTC's clock, as UTC. Empty until it has been set from the network.
+static String rtcTime() {
+    uint8_t b[7];
+    if (!rtcOk || !prefs.getBool("clk", false) || !i2cRead(Wire, ADDR_RTC, RTC_SECONDS, b, 7) || (b[0] & 0x80)) return "";
+    char out[24];
+    snprintf(out, sizeof out, "20%02d-%02d-%02dT%02d:%02d:%02dZ", unbcd(b[6]), unbcd(b[5] & 0x1F), unbcd(b[3] & 0x3F),
+             unbcd(b[2] & 0x3F), unbcd(b[1] & 0x7F), unbcd(b[0] & 0x7F));
+    return out;
+}
+
+// Sets the RTC from NTP. Needs WiFi up. Gives up after 2 s.
+static bool rtcSyncClock() {
+    configTime(0, 0, "pool.ntp.org", "time.cloudflare.com");
+    uint32_t t0 = millis();
+    time_t now = 0;
+    while ((now = time(nullptr)) < 1700000000 && millis() - t0 < 2000) nap(20);
+    if (now < 1700000000) return false;
+    struct tm tm;
+    gmtime_r(&now, &tm);
+    uint8_t v[7] = {bcd(tm.tm_sec), bcd(tm.tm_min), bcd(tm.tm_hour), bcd(tm.tm_mday), (uint8_t)tm.tm_wday,
+                    bcd(tm.tm_mon + 1), bcd(tm.tm_year % 100)};
+    Wire.beginTransmission(ADDR_RTC);
+    Wire.write(RTC_SECONDS);
+    Wire.write(v, 7);
+    if (Wire.endTransmission() != 0) return false;
+    if (!prefs.getBool("clk", false)) prefs.putBool("clk", true);
+    return true;
 }
 
 // Puts the RTC into the state the wake cycle relies on. Returns true if it had
@@ -253,8 +305,12 @@ static bool bmpRead(float &t, float &hpa) {
 static uint32_t wifiMs = 0;
 static bool wifiCached = false;
 
-static bool wifiConnect() {
-    uint32_t t0 = millis();
+static uint32_t wifiT0 = 0;
+static uint8_t wifiBssid[6];
+static int wifiCh = 0;
+
+static void wifiStart() {
+    wifiT0 = millis();
     WiFi.persistent(false);
     WiFi.mode(WIFI_STA);
     WiFi.setSleep(false);
@@ -262,12 +318,16 @@ static bool wifiConnect() {
 #ifdef WIFI_STATIC_IP
     WiFi.config(IPAddress(WIFI_STATIC_IP), IPAddress(WIFI_GATEWAY), IPAddress(WIFI_NETMASK), IPAddress(WIFI_DNS));
 #endif
-    uint8_t bssid[6];
-    int ch = prefs.getUChar("ch", 0);
-    wifiCached = ch > 0 && prefs.getBytes("bssid", bssid, 6) == 6;
-    if (wifiCached) WiFi.begin(WIFI_SSID, WIFI_PASSWORD, ch, bssid);
+    wifiCh = prefs.getUChar("ch", 0);
+    wifiCached = wifiCh > 0 && prefs.getBytes("bssid", wifiBssid, 6) == 6;
+    if (wifiCached) WiFi.begin(WIFI_SSID, WIFI_PASSWORD, wifiCh, wifiBssid);
     else WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+}
 
+static bool wifiWait() {
+    uint32_t t0 = wifiT0;
+    int ch = wifiCh;
+    uint8_t *bssid = wifiBssid;
     bool retried = false;
     while (WiFi.status() != WL_CONNECTED) {
         uint32_t el = millis() - t0;
@@ -420,6 +480,56 @@ static void mqttClose() {
         net.flush();
     }
     net.stop();
+}
+
+// ---- microSD: a CSV line per wake, sent or not ------------------------------------------
+// SdFat, because a 128 GB card comes formatted exFAT and the core's own SD
+// library only reads FAT32. The card is mounted while WiFi associates.
+static SdFs sd;
+static bool sdOk = false;
+static String sdError;
+static uint32_t sdLogKb = 0;
+static int32_t sdTotalMb = -1, sdUsedMb = -1;
+#define SD_LOG_FILE "/" NAME ".csv"
+
+static void sdMount(bool measure) {
+    SPI.begin(PIN_SD_CLK, PIN_SD_MISO, PIN_SD_MOSI, PIN_SD_CS);
+    if (!sd.begin(SdSpiConfig(PIN_SD_CS, DEDICATED_SPI, SD_SCK_MHZ(20), &SPI))) {
+        sdError = sd.card()->errorCode() ? "no card" : "card not formatted FAT32 or exFAT";
+        return;
+    }
+    sdOk = true;
+    FsFile f = sd.open(SD_LOG_FILE, O_RDONLY);
+    if (f) {
+        sdLogKb = (uint32_t)(f.fileSize() / 1024);
+        f.close();
+    }
+    if (measure) {
+        // Counting free clusters reads the whole allocation map, so not every wake.
+        feed();
+        uint64_t cluster = sd.bytesPerCluster();
+        uint32_t total = sd.clusterCount();
+        int32_t freeC = sd.freeClusterCount();
+        if (freeC >= 0) {
+            sdTotalMb = (int32_t)(total * cluster / 1048576ULL);
+            sdUsedMb = (int32_t)((uint64_t)(total - freeC) * cluster / 1048576ULL);
+        }
+        feed();
+    }
+}
+
+static bool sdAppend(const String &line) {
+    if (!sdOk) return false;
+    FsFile f = sd.open(SD_LOG_FILE, O_WRONLY | O_CREAT | O_APPEND);
+    if (!f) {
+        sdError = "cannot open log";
+        return false;
+    }
+    if (f.fileSize() == 0) f.println("time_utc,wake,battery_v,temperature_c,humidity_pct,pressure_hpa,rssi_dbm,awake_ms,sent");
+    f.println(line);
+    bool ok = f.close();
+    if (!ok) sdError = "write failed";
+    return ok;
 }
 
 // ---- remote config -------------------------------------------------------------------
@@ -603,6 +713,9 @@ static void report() {
     b = b && bmpRead(bt, p);
     LOGF("SHT40 %s: %.2f C  %.1f %%\n", s ? "ok" : "FAILED", t, h);
     LOGF("BMP280 %s: %.2f C  %.2f hPa\n", b ? "ok" : "FAILED", bt, p);
+    LOGF("RTC clock: %s   wake count %d\n", rtcTime().length() ? rtcTime().c_str() : "not set", wakeCount);
+    if (sdOk) LOGF("SD ok: %ld MB total, %ld MB used, log %lu KB\n", (long)sdTotalMb, (long)sdUsedMb, (unsigned long)sdLogKb);
+    else LOGF("SD: %s\n", sdError.length() ? sdError.c_str() : "not mounted");
 }
 
 // Checks that the countdown timer sets its flag, then restores the real setting.
@@ -621,8 +734,14 @@ static void rtcTimerTest() {
 }
 
 // ---- the wake ----------------------------------------------------------------------------------
+// What the SD log line needs after the wake has finished.
+static float logVbat = NAN, logT = NAN, logH = NAN, logP = NAN;
+static int logRssi = 0;
+static bool logHaveRssi = false;
+
 static bool runWake(const char *wake, bool publishAsDiag) {
     JsonDocument state;
+    bool timer = strcmp(wake, "timer") == 0;
     state["fw"] = FW;
     esp_reset_reason_t rr = esp_reset_reason();
     state["reset_cause"] = resetCauseName(rr);
@@ -630,6 +749,7 @@ static bool runWake(const char *wake, bool publishAsDiag) {
 
     // 1. Battery before the radio starts, so it reads near rest.
     float vbat = readBattery();
+    logVbat = vbat;
     state["battery_v"] = serialized(String(vbat, 3));
 
     // 2. What happened last time.
@@ -640,6 +760,7 @@ static bool runWake(const char *wake, bool publishAsDiag) {
         if (sec >= 0 && (sec & 0x80)) {
             state["rtc_power_lost"] = true;
             rtcSet(RTC_SECONDS, sec & 0x7F);
+            if (prefs.getBool("clk", false)) prefs.putBool("clk", false);
         }
         if (rtcConfigure(intervalMin, state["rtc_power_lost"].is<bool>())) state["rtc_reconfigured"] = true;
         rtcClearFlags();
@@ -661,11 +782,24 @@ static bool runWake(const char *wake, bool publishAsDiag) {
     bool bmp = bmpStart();
     uint32_t tSensors = millis();
     rtcSetStage(ST_WIFI);
-    bool up = wifiConnect();
+    // With no network for three wakes running, only every eighth wake tries
+    // again. The rest log to the card and switch off, which is cheap.
+    int fails = prefs.getUChar("fails", 0);
+    bool tryWifi = !timer || publishAsDiag || fails < 3 || wakeCount == 0;
+    if (tryWifi) wifiStart();
     while (millis() - tSensors < 15) delay(1);
     float t = NAN, h = NAN, bt = NAN, p = NAN;
     sht = sht && shtRead(t, h);
     bmp = bmp && bmpRead(bt, p);
+    logT = sht ? t + tempOffset : (bmp ? bt + tempOffset : NAN);
+    logH = sht ? h : NAN;
+    logP = bmp ? p : NAN;
+    sdMount(!timer || publishAsDiag || wakeCount == 0);
+    if (!tryWifi) {
+        LOGF("offline: %d failed wakes, not trying WiFi this time\n", fails);
+        return false;
+    }
+    bool up = wifiWait();
     if (sht) {
         state["temperature"] = serialized(String(t + tempOffset, 2));
         state["humidity"] = serialized(String(h, 1));
@@ -676,11 +810,33 @@ static bool runWake(const char *wake, bool publishAsDiag) {
     if (!sht || !bmp) state["sensor_error"] = !sht && !bmp ? "sht40,bmp280" : (!sht ? "sht40" : "bmp280");
 
     if (!up) {
+        if (fails < 255) prefs.putUChar("fails", fails + 1);
         saveError("wifi: timeout, status " + String(WiFi.status()));
         LOGF("wifi failed, status %d\n", WiFi.status());
         return false;
     }
-    state["rssi"] = WiFi.RSSI();
+    if (fails) prefs.putUChar("fails", 0);
+    logRssi = WiFi.RSSI();
+    logHaveRssi = true;
+    state["rssi"] = logRssi;
+    if (sdOk) {
+        state["sd"] = 1;
+        state["sd_log_kb"] = sdLogKb;
+        if (sdTotalMb >= 0) {
+            state["sd_total_mb"] = sdTotalMb;
+            state["sd_used_mb"] = sdUsedMb;
+        }
+    } else {
+        state["sd"] = 0;
+        state["sd_error"] = sdError;
+    }
+    // The card log needs real timestamps. Set the clock when it has never been
+    // set, and again on any wake that isn't a timer wake.
+    if (rtcOk && (!timer || !prefs.getBool("clk", false))) {
+        if (!rtcSyncClock()) state["clock_error"] = "ntp";
+    }
+    String clock = rtcTime();
+    if (clock.length()) state["time"] = clock;
     state["wifi_ms"] = wifiMs;
     state["wifi_fast"] = wifiCached;
     // Waking from deep sleep means the latch could not cut power last time, and
@@ -738,6 +894,15 @@ static bool runWake(const char *wake, bool publishAsDiag) {
     return true;
 }
 
+static String num(float v, int digits) {
+    return isnan(v) ? String("") : String(v, digits);
+}
+
+static String logLine(const char *wake, bool sent) {
+    return rtcTime() + "," + wake + "," + num(logVbat, 3) + "," + num(logT, 2) + "," + num(logH, 1) + "," + num(logP, 2) + "," +
+           (logHaveRssi ? String(logRssi) : String("")) + "," + String(millis()) + "," + (sent ? "1" : "0");
+}
+
 void setup() {
     // First thing: take over the power latch from the RTC INT line or the button.
     pinMode(PIN_HOLD, OUTPUT);
@@ -755,6 +920,7 @@ void setup() {
     Wire.setTimeOut(50);
     Wire1.setTimeOut(50);
     rtcOk = rtcGet(RTC_CTRL2) >= 0;
+    rtcLoadCount();
 
     bool timerWake = rtcOk && rtcTimerFlag();
     esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
@@ -768,6 +934,7 @@ void setup() {
     rtcTimerTest();
     bool ok = runWake(wake, true);
     rtcSetStage(ST_DONE);
+    LOGF("SD log line: %s\n", sdAppend(logLine(wake, ok)) ? "written" : "NOT written");
     LOGF("wake cycle: %s, wifi %lu ms (%s), total %lu ms\n", ok ? "ok" : "FAILED", (unsigned long)wifiMs,
          wifiCached ? "cached AP" : "scan", (unsigned long)millis());
     WiFi.disconnect(true);
@@ -815,7 +982,11 @@ void setup() {
     esp_timer_create(&args, &backstop);
     esp_timer_start_once(backstop, (uint64_t)MAX_AWAKE_S * 1000000ULL);
 
-    runWake(wake, false);
+    bool sent = runWake(wake, false);
+    WiFi.disconnect(true);
+    WiFi.mode(WIFI_OFF);
+    sdAppend(logLine(wake, sent));
+    rtcSaveNextCount();
     // A fresh plug-in or a G0 press gets the reflash window. Timer wakes don't.
     shutdown(strcmp(wake, "timer") != 0);
 #endif
