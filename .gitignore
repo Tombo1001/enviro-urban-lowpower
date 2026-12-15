@@ -21,3 +21,7 @@ __pycache__/
 /logger.py
 /report.py
 /CONTEXT.md
+
+# Capsule firmware: your settings and PlatformIO build output
+/firmware-capsule/include/config.h
+.pio/

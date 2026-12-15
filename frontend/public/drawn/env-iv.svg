@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 500" font-family="system-ui, sans-serif">
+  <title>M5Stack ENV IV unit (drawn)</title>
+  <rect x="90" y="40" width="320" height="420" rx="44" fill="#fff" stroke="#b9b8b0" stroke-width="4"/>
+  <g fill="#1d1d1b">
+    <rect x="135" y="80" width="14" height="24" rx="7"/>
+    <rect x="175" y="80" width="14" height="24" rx="7"/>
+    <rect x="215" y="80" width="14" height="24" rx="7"/>
+    <rect x="255" y="80" width="14" height="24" rx="7"/>
+    <rect x="295" y="80" width="14" height="24" rx="7"/>
+    <rect x="335" y="80" width="14" height="24" rx="7"/>
+    <rect x="147" y="118" width="14" height="24" rx="7"/>
+    <rect x="187" y="118" width="14" height="24" rx="7"/>
+    <rect x="227" y="118" width="14" height="24" rx="7"/>
+    <rect x="267" y="118" width="14" height="24" rx="7"/>
+    <rect x="307" y="118" width="14" height="24" rx="7"/>
+    <rect x="347" y="118" width="14" height="24" rx="7"/>
+    <rect x="135" y="156" width="14" height="24" rx="7"/>
+    <rect x="175" y="156" width="14" height="24" rx="7"/>
+    <rect x="215" y="156" width="14" height="24" rx="7"/>
+    <rect x="255" y="156" width="14" height="24" rx="7"/>
+    <rect x="295" y="156" width="14" height="24" rx="7"/>
+    <rect x="335" y="156" width="14" height="24" rx="7"/>
+    <rect x="147" y="194" width="14" height="24" rx="7"/>
+    <rect x="187" y="194" width="14" height="24" rx="7"/>
+    <rect x="227" y="194" width="14" height="24" rx="7"/>
+    <rect x="267" y="194" width="14" height="24" rx="7"/>
+    <rect x="307" y="194" width="14" height="24" rx="7"/>
+    <rect x="347" y="194" width="14" height="24" rx="7"/>
+    <rect x="135" y="232" width="14" height="24" rx="7"/>
+    <rect x="175" y="232" width="14" height="24" rx="7"/>
+    <rect x="215" y="232" width="14" height="24" rx="7"/>
+    <rect x="255" y="232" width="14" height="24" rx="7"/>
+    <rect x="295" y="232" width="14" height="24" rx="7"/>
+    <rect x="335" y="232" width="14" height="24" rx="7"/>
+  </g>
+  <circle cx="150" cy="330" r="24" fill="#f4f3ef" stroke="#b9b8b0" stroke-width="3"/>
+  <circle cx="350" cy="330" r="24" fill="#f4f3ef" stroke="#b9b8b0" stroke-width="3"/>
+  <rect x="196" y="372" width="108" height="92" rx="6" fill="#a8474f"/>
+  <rect x="212" y="392" width="76" height="52" rx="4" fill="#7c2f37"/>
+  <g fill="#e6e5df"><rect x="226" y="404" width="6" height="28"/><rect x="242" y="404" width="6" height="28"/><rect x="258" y="404" width="6" height="28"/><rect x="274" y="404" width="6" height="28"/></g>
+</svg>

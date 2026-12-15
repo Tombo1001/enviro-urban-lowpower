@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 540" font-family="system-ui, sans-serif">
+  <title>M5Capsule (drawn)</title>
+  <rect x="24" y="44" width="472" height="452" rx="46" fill="#fff" stroke="#b9b8b0" stroke-width="4"/>
+  <rect x="84" y="66" width="150" height="76" rx="12" fill="#f4f3ef" stroke="#b9b8b0" stroke-width="3"/>
+  <text x="159" y="112" font-size="20" font-weight="700" fill="#6b6a64" text-anchor="middle">WAKE</text>
+  <rect x="40" y="200" width="70" height="150" rx="10" fill="#f4f3ef" stroke="#b9b8b0" stroke-width="3"/>
+  <text x="75" y="282" font-size="15" font-weight="700" fill="#6b6a64" text-anchor="middle">250</text>
+  <text x="75" y="300" font-size="15" font-weight="700" fill="#6b6a64" text-anchor="middle">mAh</text>
+  <rect x="150" y="130" width="290" height="260" rx="14" fill="#1d1d1b"/>
+  <rect x="196" y="144" width="110" height="46" rx="4" fill="#c9c8c2"/>
+  <rect x="246" y="204" width="90" height="62" rx="6" fill="#3a3a37"/>
+  <text x="291" y="242" font-size="15" font-weight="700" fill="#d9d8d2" text-anchor="middle">S3</text>
+  <g fill="#c9a24a"><circle cx="166" cy="160" r="5"/><circle cx="166" cy="190" r="5"/><circle cx="166" cy="220" r="5"/><circle cx="166" cy="250" r="5"/><circle cx="166" cy="280" r="5"/><circle cx="166" cy="310" r="5"/><circle cx="166" cy="340" r="5"/><circle cx="424" cy="160" r="5"/><circle cx="424" cy="190" r="5"/><circle cx="424" cy="220" r="5"/><circle cx="424" cy="250" r="5"/><circle cx="424" cy="280" r="5"/></g>
+  <rect x="340" y="316" width="92" height="60" rx="20" fill="#d9d8d2" stroke="#8a8983" stroke-width="3"/>
+  <rect x="356" y="336" width="60" height="20" rx="10" fill="#1d1d1b"/>
+  <rect x="330" y="404" width="112" height="56" rx="6" fill="#f4f3ef" stroke="#b9b8b0" stroke-width="3"/>
+  <g fill="#8a8983"><rect x="350" y="420" width="8" height="26"/><rect x="372" y="420" width="8" height="26"/><rect x="394" y="420" width="8" height="26"/><rect x="416" y="420" width="8" height="26"/></g>
+</svg>

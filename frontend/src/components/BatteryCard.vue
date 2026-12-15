@@ -17,6 +17,10 @@ const props = defineProps<{
   nextDue: number | null
   onUsb: boolean
   now: number
+  /** False for a board with no particulate sensor: its PM controls are hidden. */
+  hasPm: boolean
+  /** True for a board with its own charger, which charges the cell on USB. */
+  chargesOnUsb: boolean
 }>()
 const emit = defineEmits<{ sent: [] }>()
 const b = computed(() => props.battery)
@@ -193,7 +197,7 @@ const whatIf = computed(() => {
       {{ emptyText }}<template v-if="measured">, likely range {{ rangeText }}</template>.
     </p>
     <p v-if="onUsb" class="flag">
-      <span class="mark usb" />On USB now. The board has no charger, so USB neither drains nor charges the cell. These figures apply once it is unplugged.
+      <span class="mark usb" /><template v-if="chargesOnUsb">On USB now, and the board is charging the cell. These figures come from its last readings on battery and apply once it is unplugged.</template><template v-else>On USB now. The board has no charger, so USB neither drains nor charges the cell. These figures apply once it is unplugged.</template>
     </p>
     <p v-if="b.low" class="flag">
       <span class="mark low" />Low voltage. The cell is under {{ b.low_v }} V.
@@ -205,7 +209,7 @@ const whatIf = computed(() => {
         <span class="eyebrow">Battery, {{ fix(b.capacity_mah, 0) }} mAh</span>
         <CogButton label="Set battery capacity" @click="capacityDialog?.open()" />
       </div>
-      <BatteryMeter :soc="charge ? charge.soc : b.soc" :charging="!!charge" />
+      <BatteryMeter :soc="charge ? charge.soc : b.soc" :charging="!!charge" :plain="chargesOnUsb" />
       <div class="meterlabels">
         <span>{{ charge ? 'Charge counted in, not measured' : 'Charge read from voltage' }}</span>
         <span class="num">{{ fix(b.v, 3) }} V{{ charge ? ' on charge' : '' }}</span>
@@ -261,8 +265,8 @@ const whatIf = computed(() => {
       <p v-if="pending" class="pending" role="status">
         <span class="spin" />
         <span>
-          <b>Waiting for the board.</b> Sent {{ clock(pending.at) }}: every {{ pending.interval_min }} min,
-          {{ pmText(pending.pm_every_n) }}. It is asleep and reads this at its next wake<template v-if="nextDue">,
+          <b>Waiting for the board.</b> Sent {{ clock(pending.at) }}: every {{ pending.interval_min }} min<template v-if="hasPm">,
+          {{ pmText(pending.pm_every_n) }}</template>. It is asleep and reads this at its next wake<template v-if="nextDue">,
           due about {{ clock(nextDue) }}</template>. Until then it stays on every {{ cadence.interval_min }} min.
         </span>
       </p>
@@ -275,7 +279,7 @@ const whatIf = computed(() => {
         <button v-for="i in intervals" :key="i" :class="{ on: interval === i }" @click="interval = i">{{ i }}</button>
         <span class="after">min</span>
       </div>
-      <div class="chips" role="group" aria-label="Particulate reading frequency">
+      <div v-if="hasPm" class="chips" role="group" aria-label="Particulate reading frequency">
         <span class="lab">PM every</span>
         <button v-for="n in pmOptions" :key="n" :class="{ on: every === n }" @click="every = n">
           {{ n === 0 ? 'off' : n }}
@@ -288,11 +292,11 @@ const whatIf = computed(() => {
         <span class="num">{{ fix(whatIf.mah, 0) }} mAh/day</span><template v-if="!measured"> by the model</template>.
       </p>
       <div v-if="!whatIf.current" class="actions">
-        <button class="send" :disabled="sending || every === 0" @click="send">
+        <button class="send" :disabled="sending || (hasPm && every === 0)" @click="send">
           {{ sending ? 'Sending…' : boosted ? 'Save for after the charge' : 'Send to board' }}
         </button>
         <button class="reset" @click="interval = batt.interval_min; every = batt.pm_every_n">Reset</button>
-        <span v-if="every === 0" class="hint">PM off is estimate only. To switch the sensor off for real, set PM_MIN_V = 99 in the board's config.py.</span>
+        <span v-if="hasPm && every === 0" class="hint">PM off is estimate only. To switch the sensor off for real, set PM_MIN_V = 99 in the board's config.py.</span>
         <span v-else class="hint">Picking a chip only updates the estimate. Nothing changes on the board until you send it.</span>
       </div>
       <p v-if="sendError" class="flag"><span class="mark low" /><span>Not sent. {{ sendError }}</span></p>

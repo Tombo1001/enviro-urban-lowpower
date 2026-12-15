@@ -11,6 +11,10 @@ There are two parts, and you can use either without the other.
 - **`firmware/`** is MicroPython for the board. Each wake it reads the sensors, sends one MQTT message and cuts its own power.
 - **The dashboard** is one container. It logs those MQTT messages, serves the page above, sends cadence changes back to the boards and sets up new ones.
 
+## Other boards
+
+The dashboard also takes an [M5Capsule](https://docs.m5stack.com/en/core/M5Capsule) with an ENV IV unit, running the firmware in [firmware-capsule/](firmware-capsule/README.md). It sends the same messages as the Urban. Its tab shows the Capsule and the sensor unit, leaves out the particulate and noise panels, and shows the cell's voltage while the board charges on USB.
+
 ## What was wrong with the stock firmware
 
 Short version: the hardware is sound and the stock firmware hangs with the power latch held on. A hung board draws tens of mA instead of a few µA, so a set of batteries lasts days.
