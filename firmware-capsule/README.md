@@ -14,7 +14,23 @@ This is Arduino C++ built with PlatformIO, not MicroPython. A cold boot on batte
 
 ## What has been tested
 
-See the top-level README's rule: this section says what has run on real hardware. Fill it in from the first board's results.
+One board, an M5Capsule with an ENV IV unit and a 128 GB exFAT card, on Arduino core 2.0.17.
+
+Seen working:
+
+- Both sensors, the RTC and the IMU answer on I2C, and the diag build's RTC timer test passes.
+- On battery the board powers off between readings and the RTC switches it back on. Over the first 14 hours it published 51 wakes at a 15 minute interval, every one with `reset_cause: power_on` and `wake: timer`, awake for 4.2 s on average.
+- On USB it deep-sleeps and wakes on the ESP32 timer, reporting `reset_cause: deep_sleep`.
+- WiFi joins in 1.2 to 1.9 s from the cached channel, on a weak signal of -74 to -89 dBm.
+- The card mounts, takes a CSV line and reports its size. One NTP request sets the clock.
+- Home Assistant discovery creates the temperature, humidity, pressure, battery and WiFi signal sensors.
+
+Not tested:
+
+- The off-state current. The dashboard's battery estimate uses M5Stack's quoted figure, not a measurement.
+- The offline back-off, and whether a wake that misses WiFi still writes its CSV line. Five publishes went missing in those 14 hours and nobody has read the card to check.
+- Changing the interval from the dashboard, maintenance mode, and waking with G0 on USB.
+- The battery reading on USB. It read 4.35 to 4.88 V with the charger running, so treat USB readings as rough.
 
 ## Install
 
